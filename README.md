@@ -9,7 +9,6 @@ Stack: [Devvit](https://developers.reddit.com/) Web, [Vite](https://vite.dev/), 
 - `npm run build`: builds the client (`dist/client`) and server (`dist/server`)
 - `npm run test:types` · `npm run lint` · `npm run test:unit`
 - `npm run dev:test`: playtest with the **dev** config, `devvit playtest --config devvit.dev.json` (see below)
-- `npm run dev`: playtest with the production `devvit.json`
 - `npm run deploy`: type-check, lint and upload a new version
 - `npm run launch`: deploy + publish for review
 - `npm run login`: log the CLI into Reddit
