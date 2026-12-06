@@ -79,6 +79,7 @@ const render = (): void => {
   setLine('poleA', `◄ ${view.poleA}`);
   setLine('poleB', `${view.poleB} ►`);
   setLine('meta', view.meta);
+  setLine('recap', view.recap);
   setLine('played', view.played);
   setLine('streak', view.streak);
   el('streakRow')?.classList.toggle('hidden', !view.streak);

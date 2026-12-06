@@ -403,3 +403,69 @@ export const listenerPins = (hist: readonly number[]): number[] | null => {
 };
 
 export const round4 = (v: number): number => Math.round(v * 10_000) / 10_000;
+
+// ---------- guesses layer (V3-B #9) ----------
+
+/** The "where players guessed the crowd" layer is shown from this many real players. */
+export const GUESS_LAYER_MIN_N = 5;
+
+/**
+ * 20 bins of 1 MHz with the number of real crowd guesses (calls) in each,
+ * binned like `histogramBars` (p = 200 falls into the last bin).
+ */
+export const guessBins = (callHist: readonly number[]): number[] => {
+  const bins = new Array<number>(BIN_COUNT).fill(0);
+  for (let x = 0; x <= GRID_MAX; x++) {
+    const i = Math.min(BIN_COUNT - 1, Math.floor(x / 10));
+    bins[i] = (bins[i] ?? 0) + (callHist[x] ?? 0);
+  }
+  return bins;
+};
+
+// ---------- final standing (V3-B #8) ----------
+
+export type FinalRank = {
+  /** 1 + number of players with a strictly higher final score (ties share the better rank). */
+  rank: number;
+  /** Ranked (on-air) players that day. */
+  of: number;
+  /** ceil(100 · rank / of), at least 1: `top 12%`. */
+  topPct: number;
+};
+
+/** `top Y%` needs at least this many ranked players (else `#2 of 3`). */
+export const TOP_PCT_MIN_N = 5;
+
+/** Final scores → counts per score, `{ "84": 3, "61": 1 }` (stored with the closed day). */
+export const finalsCounts = (finals: readonly number[]): Record<string, number> => {
+  const counts: Record<string, number> = {};
+  for (const f of finals) {
+    if (!Number.isInteger(f) || f < 0 || f > 100) continue;
+    const k = String(f);
+    counts[k] = (counts[k] ?? 0) + 1;
+  }
+  return counts;
+};
+
+/**
+ * Your standing among the day's final scores. Null if nobody is ranked or
+ * your score is not among them (e.g. a practice play).
+ */
+export const finalRank = (
+  counts: Readonly<Record<string, number>>,
+  mine: number
+): FinalRank | null => {
+  let of = 0;
+  let higher = 0;
+  let same = 0;
+  for (const [k, v] of Object.entries(counts)) {
+    const p = Number(k);
+    if (!Number.isFinite(p) || !(v > 0)) continue;
+    of += v;
+    if (p > mine) higher += v;
+    else if (p === mine) same += v;
+  }
+  if (of === 0 || same === 0) return null;
+  const rank = higher + 1;
+  return { rank, of, topPct: Math.max(1, Math.ceil((100 * rank) / of)) };
+};

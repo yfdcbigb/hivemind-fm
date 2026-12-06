@@ -6,6 +6,8 @@ import { BARS_START_MS, BAR_STAGGER_MS } from './timing';
 
 type SignalChartProps = {
   bins: readonly HistBin[];
+  /** V3-B #9: real crowd guesses per bin (null = layer hidden). */
+  guesses?: readonly number[] | null;
   t: number;
   /** Bars rise with a stagger (off for reduced motion / revisits). */
   animate: boolean;
@@ -19,11 +21,18 @@ const MAX_BAR = 60;
 /**
  * CROWD SIGNAL histogram (design §6.4): 20 bins of 1 MHz aligned with the
  * dial below. Real takes are solid amber; the house estimate is hatched and
- * stacked on top.
+ * stacked on top. V3-B #9: where players guessed the crowd is a red stepped
+ * outline over the bars (no fill), so the two layers read apart.
  */
-export const SignalChart = ({ bins, t, animate }: SignalChartProps) => {
+export const SignalChart = ({ bins, guesses = null, t, animate }: SignalChartProps) => {
   const hatchId = `hatch${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
-  const heights = chartHeights(bins, MAX_BAR);
+  const heights = chartHeights(bins, MAX_BAR, guesses);
+  // Stepped outline from the baseline: up/down to each bin's height, across the bin, back down.
+  const guessPath = guesses
+    ? `M${binX(0)} ${BASE}` +
+      heights.map((h, i) => `V${(BASE - h.guess).toFixed(1)}H${binX(i) + BIN_W}`).join('') +
+      `V${BASE}`
+    : '';
   return (
     <svg className="chart" viewBox={`0 0 ${DIAL_W} ${H}`} role="img" aria-label="Crowd signal histogram">
       <defs>
@@ -66,6 +75,12 @@ export const SignalChart = ({ bins, t, animate }: SignalChartProps) => {
           </g>
         );
       })}
+      {guessPath && (
+        <g aria-label="Where players guessed the crowd">
+          <path d={guessPath} fill="none" stroke="var(--ink)" strokeWidth={4} strokeLinejoin="round" />
+          <path d={guessPath} fill="none" stroke="var(--needle)" strokeWidth={2} strokeLinejoin="round" />
+        </g>
+      )}
       <line x1={xOf(0)} x2={xOf(200)} y1={BASE} y2={BASE} stroke="var(--ink)" strokeWidth={2} />
       <line x1={xOf(t)} x2={xOf(t)} y1={2} y2={BASE} stroke="var(--ink)" strokeWidth={1.5} strokeDasharray="3 3" />
     </svg>

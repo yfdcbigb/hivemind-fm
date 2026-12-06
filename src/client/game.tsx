@@ -25,7 +25,7 @@ import {
   TUNING_MS,
 } from './game/timing';
 import { guessStart, knobAngle } from './lib/dial';
-import { chartHeader } from './lib/format';
+import { GUESS_LEGEND, chartHeader, recapLine } from './lib/format';
 import { HANDOFF_KEY, decodeHandoff } from './lib/handoff';
 import { type HintStep, isFirstPlay, showHand } from './lib/onboarding';
 import { HAPTICS, HAPTIC_GAP_MS, TICK_GAP_MS, createThrottle, dragFeedback, revealCues } from './lib/sound';
@@ -501,6 +501,9 @@ export const App = () => {
     });
 
   const lockedOn = revealed && animate && play.band === 'LOCKED ON';
+  // V3-B #8: yesterday's final result, first thing on the opening screen (step 1 only,
+  // so step 2's lock button stays above the fold at 360×640).
+  const recap = phase === 'take' && !loggedOut ? recapLine(init.yesterday) : null;
 
   return (
     <div className="hfm-app">
@@ -521,6 +524,7 @@ export const App = () => {
         <Logbook onBack={() => setView('play')} />
       ) : (
         <>
+          {recap && <p className="chip amber note recap num">{recap}</p>}
           <section className="card station">
             {step && (
               <span key={step.key} className={`chip step ${step.key}`}>
@@ -588,7 +592,12 @@ export const App = () => {
                     )}
                   </p>
                   {estimateLine(play.n) && <p className="chart-head est num">{estimateLine(play.n)}</p>}
-                  <SignalChart bins={play.hist} t={play.t} animate={animate} />
+                  {play.guesses && (
+                    <p className="chart-head legend">
+                      <span className="lg-guess" aria-hidden="true" /> {GUESS_LEGEND}
+                    </p>
+                  )}
+                  <SignalChart bins={play.hist} guesses={play.guesses} t={play.t} animate={animate} />
                 </>
               )}
               <Dial

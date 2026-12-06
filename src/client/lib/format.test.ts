@@ -19,7 +19,9 @@ import {
   statusNotes,
   streakLine,
   subredditUrl,
-  percentileLine,
+  contrarianLine,
+  GUESS_LEGEND,
+  recapLine,
   yesterdayLine,
 } from './format.ts';
 import { decodeHandoff, encodeHandoff, isInitResponse } from './handoff.ts';
@@ -47,6 +49,7 @@ const play = (over: Partial<PlayResult> = {}): PlayResult => ({
   n: 30,
   houseWeight: 0.25,
   hist: [],
+  guesses: null,
   pins: null,
   percentile: 0.64,
   streak: 4,
@@ -102,6 +105,7 @@ const init = (over: Partial<InitResponse> = {}): InitResponse => ({
     tFinal: 114,
     n: 186,
     yourFinal: 81,
+    yourRank: { rank: 23, of: 186, topPct: 13 },
     permalink: '/r/x/comments/2',
   },
   ...over,
@@ -201,24 +205,45 @@ describe('status label and notes (§3.4)', () => {
   });
 });
 
-describe('percentileLine (§3.5)', () => {
-  test('pole B lean uses pct', () => {
+describe('contrarianLine (V3-B #6, from the §3.5 percentile)', () => {
+  test('pole B lean uses pct (20+ real players: "of players")', () => {
     assert.equal(
-      percentileLine(play(), 'Crime', 'Delicacy'),
-      'You lean Delicacy harder than 64% of players.'
+      contrarianLine(play(), 'Crime', 'Delicacy'),
+      'You call it "Delicacy" more strongly than 64% of players.'
     );
   });
   test('pole A lean uses 1 − pct', () => {
     assert.equal(
-      percentileLine(play({ take: 40, percentile: 0.1 }), 'Crime', 'Delicacy'),
-      'You lean Crime harder than 90% of players.'
+      contrarianLine(play({ take: 40, percentile: 0.1 }), 'Crime', 'Delicacy'),
+      'You call it "Crime" more strongly than 90% of players.'
+    );
+  });
+  test('milder than most on your side: flipped, still true', () => {
+    assert.equal(
+      contrarianLine(play({ take: 160, percentile: 0.3 }), 'Crime', 'Delicacy'),
+      '70% of players call it "Delicacy" even more strongly than you.'
+    );
+  });
+  test('5–19 real players: names the small real count, never the house prior', () => {
+    assert.equal(
+      contrarianLine(play({ n: 7, percentile: 0.67 }), 'Crime', 'Delicacy'),
+      'You call it "Delicacy" more strongly than 67% of the 6 other players so far.'
+    );
+    assert.equal(
+      contrarianLine(play({ n: 7, percentile: 0.67, status: 'final' }), 'Crime', 'Delicacy'),
+      'You call it "Delicacy" more strongly than 67% of the 6 other players.'
+    );
+    // Replays are not in the histogram: everyone else is "other".
+    assert.equal(
+      contrarianLine(play({ n: 7, percentile: 0.67, mode: 'replay', status: 'final' }), 'Crime', 'Delicacy'),
+      'You call it "Delicacy" more strongly than 67% of the 7 other players.'
     );
   });
   test('right in the middle → no line', () => {
-    assert.equal(percentileLine(play({ take: 102 }), 'A', 'B'), null);
+    assert.equal(contrarianLine(play({ take: 102 }), 'A', 'B'), null);
   });
-  test('hidden below 5 players (the tiny-crowd chip speaks instead)', () => {
-    assert.equal(percentileLine(play({ n: 3, percentile: null }), 'A', 'B'), null);
+  test('hidden below 5 real players (percentile null)', () => {
+    assert.equal(contrarianLine(play({ n: 3, percentile: null }), 'A', 'B'), null);
   });
 });
 
@@ -243,17 +268,63 @@ describe('chart header and helpers (§6.4)', () => {
       80
     );
     assert.deepEqual(h, [
-      { real: 40, house: 40 },
-      { real: 0, house: 20 },
+      { real: 40, house: 40, guess: 0 },
+      { real: 0, house: 20, guess: 0 },
     ]);
   });
   test('chartHeights of an empty chart', () => {
-    assert.deepEqual(chartHeights([{ real: 0, house: 0 }], 80), [{ real: 0, house: 0 }]);
+    assert.deepEqual(chartHeights([{ real: 0, house: 0 }], 80), [{ real: 0, house: 0, guess: 0 }]);
+  });
+  test('V3-B #9: guesses share the scale; a taller guess bin sets the max', () => {
+    const bins = [
+      { real: 2, house: 2 },
+      { real: 0, house: 1 },
+    ];
+    assert.deepEqual(chartHeights(bins, 80, [1, 8]), [
+      { real: 20, house: 20, guess: 10 },
+      { real: 0, house: 10, guess: 80 },
+    ]);
+    assert.deepEqual(chartHeights(bins, 80, [2, 0]).map((h) => h.guess), [40, 0]);
+    assert.ok(GUESS_LEGEND.includes('guessed the crowd'));
   });
   test('lamps', () => {
     assert.deepEqual(lamps(3, 5), [true, true, true, false, false]);
     assert.equal(lamps(12).filter(Boolean).length, 7);
     assert.equal(lamps(0).filter(Boolean).length, 0);
+  });
+});
+
+describe('V3-B #8 next-day recap', () => {
+  const y = () => {
+    const v = init().yesterday;
+    assert.ok(v);
+    return v;
+  };
+  test('final score + top %', () => {
+    assert.equal(recapLine(y()), 'Yesterday you scored 81 (final), top 13%');
+  });
+  test('small crowd or bottom half: rank of N instead of top %', () => {
+    assert.equal(
+      recapLine({ ...y(), yourRank: { rank: 2, of: 3, topPct: 67 } }),
+      'Yesterday you scored 81 (final), #2 of 3'
+    );
+    assert.equal(
+      recapLine({ ...y(), yourRank: { rank: 120, of: 186, topPct: 65 } }),
+      'Yesterday you scored 81 (final), #120 of 186'
+    );
+  });
+  test('no recap without a final ranked score', () => {
+    assert.equal(recapLine({ ...y(), yourRank: null }), null);
+    assert.equal(recapLine({ ...y(), yourFinal: null, yourRank: null }), null);
+    assert.equal(recapLine(null), null);
+  });
+  test('splash: recap first, and the yesterday line drops the duplicate score', () => {
+    const v = splashView(init(), NOON);
+    assert.equal(v.recap, 'Yesterday you scored 81 (final), top 13%');
+    assert.equal(v.yesterday, 'Yesterday: Reclining seat · the crowd landed at 99.4 (leans Rude)');
+    const none = splashView(init({ yesterday: { ...y(), yourRank: null } }), NOON);
+    assert.equal(none.recap, null);
+    assert.match(none.yesterday ?? '', /you scored 81$/);
   });
 });
 

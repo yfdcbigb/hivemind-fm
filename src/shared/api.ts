@@ -1,5 +1,5 @@
 import type { PlayMode } from './day.ts';
-import type { Band, HistBin, ScoreRange } from './scoring.ts';
+import type { Band, FinalRank, HistBin, ScoreRange } from './scoring.ts';
 
 // ---------- game API (design §7.3) ----------
 
@@ -43,6 +43,11 @@ export type YesterdaySummary = {
   n: number;
   /** Your final score, or null if you didn't play / not closed. */
   yourFinal: number | null;
+  /**
+   * V3-B #8: your standing among that day's final scores (on-air play on a
+   * closed day only), for the "Yesterday you scored X (final), top Y%" recap.
+   */
+  yourRank: FinalRank | null;
   permalink: string | null;
 };
 
@@ -117,6 +122,11 @@ export type PlayResult = {
   houseWeight: number;
   /** 20 bins of 1 MHz each. */
   hist: HistBin[];
+  /**
+   * V3-B #9: 20 bins of 1 MHz with the real players' crowd guesses; null
+   * while fewer than 5 real players (GUESS_LAYER_MIN_N) have played.
+   */
+  guesses: number[] | null;
   /** Every real take (sorted) while n < 20, else null. */
   pins: number[] | null;
   /** Share of other listeners with a lower take (ties half); null when n < 5. */

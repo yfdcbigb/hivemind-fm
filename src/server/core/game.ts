@@ -24,11 +24,14 @@ import {
 } from '../../shared/day.ts';
 import {
   GREAT_GUESS_MIN,
+  GUESS_LAYER_MIN_N,
   type Prior,
   band,
   blendMedian,
   clampGrid,
+  finalRank,
   formula,
+  guessBins,
   histTotal,
   histogramBars,
   houseWeight,
@@ -52,6 +55,7 @@ import {
   readDay,
   readFirstDay,
   readListeners,
+  readCalls,
   readPlay,
   readTakes,
   readUser,
@@ -79,6 +83,8 @@ export type BuildPlayInput = {
   record: PlayRecord;
   /** Real takes histogram (includes the player's take for on-air plays). */
   hist: readonly number[];
+  /** Real crowd guesses (calls) histogram, same shape (V3-B #9). */
+  calls: readonly number[];
   prior: Prior;
   closed: boolean;
   tFinal: number | null;
@@ -115,6 +121,8 @@ export const buildPlayResult = (i: BuildPlayInput): PlayResult => {
     n,
     houseWeight: round4(houseWeight(n)),
     hist: histogramBars(i.hist, i.prior),
+    // Counted from recorded guesses (≤ n), so days that predate the calls key stay hidden.
+    guesses: histTotal(i.calls) >= GUESS_LAYER_MIN_N ? guessBins(i.calls) : null,
     pins: listenerPins(i.hist),
     percentile: percentile(i.hist, record.take, record.mode === 'onair'),
     streak: i.streak,
@@ -175,8 +183,9 @@ const resultFor = async (
   userId: string,
   alreadyPlayed: boolean
 ): Promise<PlayResult> => {
-  const [hist, user, firstDay] = await Promise.all([
+  const [hist, calls, user, firstDay] = await Promise.all([
     readTakes(deps.redis, rec.day),
+    readCalls(deps.redis, rec.day),
     readUser(deps.redis, userId),
     readFirstDay(deps.redis),
   ]);
@@ -185,6 +194,7 @@ const resultFor = async (
     no: broadcastNo(rec.day, firstDay),
     record,
     hist,
+    calls,
     prior: priorOf(rec),
     closed: rec.status === 'closed',
     tFinal: rec.tFinal,
@@ -251,6 +261,11 @@ export const getInit = async (
   let yesterday: YesterdaySummary | null = null;
   if (yesterdayRec) {
     const yClosed = yesterdayRec.status === 'closed';
+    // V3-B #8: standing from the counts closeDay stored; on-air plays only.
+    const yourRank =
+      yClosed && yesterdayRec.finals && yourYesterday?.mode === 'onair' && yourYesterday.final !== null
+        ? finalRank(yesterdayRec.finals, yourYesterday.final)
+        : null;
     yesterday = {
       day: yesterdayRec.day,
       no: broadcastNo(yesterdayRec.day, firstDay),
@@ -260,6 +275,7 @@ export const getInit = async (
       tFinal: yClosed ? yesterdayRec.tFinal : null,
       n: yClosed ? (yesterdayRec.nFinal ?? 0) : await readListeners(redis, day - 1),
       yourFinal: yClosed ? (yourYesterday?.final ?? null) : null,
+      yourRank,
       permalink: yesterdayRec.permalink,
     };
   }
@@ -348,6 +364,7 @@ export const submitPlay = async (
   const userKey = KEYS.user(userId);
   if (mode === 'onair') {
     await redis.hIncrBy(KEYS.takes(day), String(input.take), 1);
+    await redis.hIncrBy(KEYS.calls(day), String(input.call), 1);
     await redis.incrBy(KEYS.n(day), 1);
     const user = await readUser(redis, userId);
     const s = applyOnAirPlay(user, day);
@@ -575,8 +592,9 @@ export type DevResetResult =
  *
  * Removes the invoking user's play for the post's day so they can replay the
  * flow on the same post:
- * - on-air play on a live day: the vote is taken out of `hfm:takes` (field
- *   deleted when it reaches 0) and `hfm:n`, and `played` is decremented;
+ * - on-air play on a live day: the vote is taken out of `hfm:takes` and the
+ *   guess out of `hfm:calls` (fields deleted when they reach 0) and
+ *   `hfm:n`, and `played` is decremented;
  * - replay (not counted): only the play record goes;
  * - on-air play on a closed day: refused, because T_final, the leaderboard and
  *   the user's final stats were already computed from it.
@@ -604,6 +622,9 @@ export const devResetPlay = async (
     const field = String(play.take);
     const left = await redis.hIncrBy(KEYS.takes(day), field, -1);
     if (left <= 0) await redis.hDel(KEYS.takes(day), [field]);
+    const callField = String(play.call);
+    const callsLeft = await redis.hIncrBy(KEYS.calls(day), callField, -1);
+    if (callsLeft <= 0) await redis.hDel(KEYS.calls(day), [callField]);
     const n = await redis.incrBy(KEYS.n(day), -1);
     if (n < 0) await redis.set(KEYS.n(day), '0');
     const played = await redis.hIncrBy(userKey, 'played', -1);

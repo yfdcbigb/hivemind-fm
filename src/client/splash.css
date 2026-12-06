@@ -232,6 +232,17 @@ body {
   font-weight: 600;
   opacity: 0.92;
 }
+/* V3-B #8: "Yesterday you scored 81 (final), top 12%" */
+.splash-recap {
+  align-self: flex-start;
+  background: var(--signal);
+  color: var(--ink);
+  border: var(--outline-sm);
+  border-radius: 8px;
+  padding: 3px 8px;
+  font-weight: 800;
+  font-size: 13px;
+}
 #streakRow {
   display: flex;
   align-items: center;
@@ -289,8 +300,9 @@ body {
   }
 }
 @media (max-height: 470px) {
-  .splash .cabinet-foot {
-    display: none;
+  .splash .cabinet-foot,
+  .splash-recap {
+    display: none !important;
   }
   .splash-cab {
     padding-bottom: 10px;

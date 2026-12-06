@@ -1,6 +1,6 @@
 import type { PlayResult } from '../../shared/api';
 import { bandLabel } from '../../shared/copy';
-import { formulaLine, percentileLine, rangeLine, revealTopLine, statusNotes } from '../lib/format';
+import { contrarianLine, formulaLine, rangeLine, revealTopLine, statusNotes } from '../lib/format';
 import { useCountUp } from './hooks';
 import { SignalBars } from './SignalBars';
 import { SCORE_MS, SCORE_START_MS } from './timing';
@@ -48,12 +48,12 @@ type RevealProps = {
 /**
  * Score card under the radio (design §6.4, V3-B #7): the plain score label
  * (`Close`) with the signal bars, the formula (small), the likely range while
- * live, the percentile line and the live/final note. The score number itself
- * is only in the top line.
+ * live, the contrarian line (#6) and the live/final note. The score number
+ * itself is only in the top line.
  */
 export const Reveal = ({ play, poleA, poleB, now, animate, onNext }: RevealProps) => {
   const notes = statusNotes(play, now);
-  const pct = percentileLine(play, poleA, poleB);
+  const pct = contrarianLine(play, poleA, poleB);
   const range = rangeLine(play);
   return (
     <section className="card flex flex-col gap-2" aria-live="polite">

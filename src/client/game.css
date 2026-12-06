@@ -160,6 +160,26 @@
     text-wrap: balance;
     padding: 0 6px 2px;
   }
+  /* V3-B #9: legend for the red "guesses" outline. */
+  .chart-head.legend {
+    font-weight: 700;
+    margin-top: -2px;
+  }
+  .lg-guess {
+    display: inline-block;
+    width: 14px;
+    height: 8px;
+    border: 2px solid var(--needle);
+    border-bottom: none;
+    outline: 1px solid var(--ink);
+    vertical-align: baseline;
+  }
+  /* V3-B #8: yesterday's recap above today's question. */
+  .recap {
+    align-self: flex-start;
+    font-weight: 800;
+    font-size: 13.5px;
+  }
   /* V3-A: honest real-player count while the crowd is an estimate. */
   .chart-head.est {
     font-weight: 700;

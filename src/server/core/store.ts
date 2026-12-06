@@ -15,6 +15,8 @@ export const KEYS = {
   day: (n: number) => `hfm:day:${n}`,
   post: (postId: string) => `hfm:post:${postId}`,
   takes: (n: number) => `hfm:takes:${n}`,
+  /** V3-B #9: crowd guesses (calls) histogram, field `p` → count, like takes. */
+  calls: (n: number) => `hfm:calls:${n}`,
   n: (n: number) => `hfm:n:${n}`,
   plays: (n: number) => `hfm:plays:${n}`,
   lb: (n: number) => `hfm:lb:${n}`,
@@ -52,6 +54,28 @@ export type DayRecord = {
   openedAt: number | null;
   tFinal: number | null;
   nFinal: number | null;
+  /** V3-B #8: final score counts of the ranked (on-air) players, written by closeDay. */
+  finals: Record<string, number> | null;
+};
+
+/** `{"84":3}` → counts; null when missing or malformed. Keeps only 0..100 → positive integers. */
+export const parseFinals = (json: string | undefined): Record<string, number> | null => {
+  if (!json) return null;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(json);
+  } catch {
+    return null;
+  }
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const p = Number(k);
+    if (Number.isInteger(p) && p >= 0 && p <= 100 && typeof v === 'number' && Number.isInteger(v) && v > 0) {
+      out[String(p)] = v;
+    }
+  }
+  return out;
 };
 
 const SOURCES: readonly BroadcastSource[] = ['queue', 'scheduled', 'reserve', 'rerun'];
@@ -76,6 +100,7 @@ export const parseDayHash = (
     openedAt: int(h['openedAt']),
     tFinal: int(h['tFinal']),
     nFinal: int(h['nFinal']),
+    finals: parseFinals(h['finals']),
   };
 };
 
@@ -94,6 +119,9 @@ export const dayForPost = async (
 
 export const readTakes = async (redis: RedisLike, day: number): Promise<number[]> =>
   histFromHash(await redis.hGetAll(KEYS.takes(day)));
+
+export const readCalls = async (redis: RedisLike, day: number): Promise<number[]> =>
+  histFromHash(await redis.hGetAll(KEYS.calls(day)));
 
 export const readListeners = async (redis: RedisLike, day: number): Promise<number> =>
   int(await redis.get(KEYS.n(day))) ?? 0;

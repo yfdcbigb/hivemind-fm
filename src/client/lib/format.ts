@@ -15,6 +15,7 @@ import {
   CURVE_DIV,
   MISS_CUTOFF_MHZ,
   MISS_FLOOR,
+  TOP_PCT_MIN_N,
   formatFm,
   formula,
   furtherThan,
@@ -114,19 +115,35 @@ export const rangeLine = (
 };
 
 /**
- * `You lean Delicacy harder than 64% of players.` (§3.5). Null while the
- * percentile is hidden (tiny crowd) or when your opinion is right in the middle.
+ * V3-B #6 contrarian index, from the take percentile (§3.5), no score:
+ * `You call it "Delicacy" more strongly than 87% of players.` When you are
+ * milder than most on your side it flips: `64% of players call it "Crime"
+ * even more strongly than you.` Real players only (never the house prior):
+ * hidden below 5 real players (percentile null) and when you are right in the
+ * middle; under 20 it names the small count: `… than 67% of the 6 other
+ * players so far.`
  */
-export const percentileLine = (
-  play: Pick<PlayResult, 'take' | 'percentile'>,
+export const contrarianLine = (
+  play: Pick<PlayResult, 'take' | 'percentile' | 'n' | 'mode' | 'status'>,
   poleA: string,
   poleB: string
 ): string | null => {
   const further = furtherThan(play.percentile, play.take);
-  if (further === null || leanOf(play.take) === 'centre') return null;
-  const pole = leanOf(play.take) === 'A' ? poleA : poleB;
-  return `You lean ${pole} harder than ${Math.round(further * 100)}% of players.`;
+  const lean = leanOf(play.take);
+  if (further === null || lean === 'centre') return null;
+  const pole = `"${lean === 'A' ? poleA : poleB}"`;
+  const others = play.mode === 'onair' ? play.n - 1 : play.n;
+  const live = play.status === 'live' && play.mode === 'onair';
+  const crowd = isEstimate(play.n)
+    ? `of the ${plural(others, 'other player')}${live ? ' so far' : ''}`
+    : 'of players';
+  const pct = Math.round(further * 100);
+  if (pct >= 50) return `You call it ${pole} more strongly than ${pct}% ${crowd}.`;
+  return `${100 - pct}% ${crowd} call it ${pole} even more strongly than you.`;
 };
+
+/** V3-B #9: one-line legend under the chart header while the guesses layer shows. */
+export const GUESS_LEGEND = 'bars = opinions · red outline = where players guessed the crowd';
 
 /**
  * Above the histogram (§6.4): `EVERYONE'S OPINIONS · 214 players · CROWD = the middle`.
@@ -138,27 +155,52 @@ export const chartHeader = (play: Pick<PlayResult, 'n'>): string =>
     ? "EVERYONE'S OPINIONS + HOUSE ESTIMATE · EST. = the middle"
     : `EVERYONE'S OPINIONS · ${plural(play.n, 'player')} · CROWD = the middle`;
 
-export type BarHeights = { real: number; house: number };
+export type BarHeights = { real: number; house: number; guess: number };
 
-/** Scales the 20 bins so the tallest stack (real + house) is `maxPx` tall. */
-export const chartHeights = (bins: readonly HistBin[], maxPx: number): BarHeights[] => {
+/**
+ * Scales the 20 bins so the tallest mark is `maxPx` tall: an opinion stack
+ * (real + house) or, when given, a guesses bin (V3-B #9, same vote units).
+ */
+export const chartHeights = (
+  bins: readonly HistBin[],
+  maxPx: number,
+  guesses: readonly number[] | null = null
+): BarHeights[] => {
   let max = 0;
-  for (const b of bins) max = Math.max(max, b.real + b.house);
-  if (max <= 0) return bins.map(() => ({ real: 0, house: 0 }));
-  return bins.map((b) => ({
+  bins.forEach((b, i) => {
+    max = Math.max(max, b.real + b.house, guesses?.[i] ?? 0);
+  });
+  if (max <= 0) return bins.map(() => ({ real: 0, house: 0, guess: 0 }));
+  return bins.map((b, i) => ({
     real: (b.real / max) * maxPx,
     house: (b.house / max) * maxPx,
+    guess: ((guesses?.[i] ?? 0) / max) * maxPx,
   }));
 };
 
-/** `Yesterday: Reclining seat → the crowd landed at 99.4 (leans Rude) · you scored 81` (§6.1). */
-export const yesterdayLine = (y: YesterdaySummary | null): string | null => {
+/**
+ * `Yesterday: Reclining seat → the crowd landed at 99.4 (leans Rude) · you scored 81` (§6.1).
+ * `withYou = false` drops your score (the recap card already says it, V3-B #8).
+ */
+export const yesterdayLine = (y: YesterdaySummary | null, withYou = true): string | null => {
   if (!y) return null;
   const head = `Yesterday: ${y.subject}`;
   if (y.tFinal === null) return `${head} · ${plural(y.n, 'player')} · result coming soon`;
-  const you = y.yourFinal !== null ? ` · you scored ${y.yourFinal}` : '';
+  const you = withYou && y.yourFinal !== null ? ` · you scored ${y.yourFinal}` : '';
   const crowd = isEstimate(y.n) ? 'crowd estimate' : 'the crowd landed at';
   return `${head} · ${crowd} ${formatFm(y.tFinal)} (${leanPlain(y.tFinal, y.poleA, y.poleB)})${you}`;
+};
+
+/**
+ * V3-B #8 next-day recap: `Yesterday you scored 81 (final), top 12%`. Only
+ * with a final on-air score and its standing. `top Y%` needs 5+ ranked
+ * players and a top-half finish; otherwise it says `#3 of 4`.
+ */
+export const recapLine = (y: YesterdaySummary | null): string | null => {
+  if (!y || y.yourFinal === null || !y.yourRank) return null;
+  const r = y.yourRank;
+  const standing = r.of < TOP_PCT_MIN_N || r.topPct > 50 ? `#${r.rank} of ${r.of}` : `top ${r.topPct}%`;
+  return `Yesterday you scored ${y.yourFinal} (final), ${standing}`;
 };
 
 /** Streak line for the splash; null if the player has never played. */
@@ -205,12 +247,15 @@ export type SplashView = {
   button: SplashButton;
   played: string | null;
   streak: string | null;
+  /** V3-B #8: "Yesterday you scored X (final), top Y%", shown first. */
+  recap: string | null;
   yesterday: string | null;
   markers: SplashMarkers | null;
 };
 
 export const splashView = (init: InitResponse, nowMs: number): SplashView => {
-  const yesterday = yesterdayLine(init.yesterday);
+  const recap = init.mode === 'loggedOut' ? null : recapLine(init.yesterday);
+  const yesterday = yesterdayLine(init.yesterday, recap === null);
   if (init.mode === 'notBroadcast' || init.day === null || init.no === null || !init.broadcast) {
     return {
       lampOn: false,
@@ -222,6 +267,7 @@ export const splashView = (init: InitResponse, nowMs: number): SplashView => {
       button: { label: 'OPEN', action: 'expand' },
       played: null,
       streak: null,
+      recap,
       yesterday,
       markers: null,
     };
@@ -267,6 +313,7 @@ export const splashView = (init: InitResponse, nowMs: number): SplashView => {
     button,
     played,
     streak: streakLine(init.user),
+    recap,
     yesterday,
     markers: play ? { take: play.take, call: play.call, t: play.t } : null,
   };

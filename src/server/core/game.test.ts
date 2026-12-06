@@ -15,8 +15,8 @@ import {
   subscribeUser,
   userSummary,
 } from './game.ts';
-import { KEYS, parseUserHash, readDay, readPlay, readUser } from './store.ts';
-import { formatFm, histFromTakes, priorFromLean } from '../../shared/scoring.ts';
+import { KEYS, parseFinals, parseUserHash, readDay, readPlay, readUser } from './store.ts';
+import { blendMedian, formatFm, histFromTakes, priorFromLean } from '../../shared/scoring.ts';
 
 const alice = { userId: 't2_alice', username: 'alice' };
 const bob = { userId: 't2_bob', username: 'bob' };
@@ -454,6 +454,7 @@ describe('pure builders', () => {
       no: 2,
       record: { take: 120, call: 130, live: 50, final: 61, at: 0, mode: 'onair', shared: false },
       hist: histFromTakes([120, 160, 170]),
+      calls: histFromTakes([130, 140, 150]),
       prior: priorFromLean(50, 20),
       closed: true,
       tFinal: 150,
@@ -477,6 +478,7 @@ describe('pure builders', () => {
       day: 2,
       no: 2,
       hist: histFromTakes([120, 160, 170]),
+      calls: histFromTakes([130, 140, 150]),
       prior: priorFromLean(50, 20),
       closed: false,
       tFinal: null,
@@ -614,5 +616,114 @@ describe('DEV ONLY: devResetPlay (remove before submission)', () => {
     assert.deepEqual(r, { status: 'reset', day: 3, n: 1, wasOnAir: false });
     assert.equal(await readPlay(h.redis, 3, alice.userId), null);
     assert.equal(await h.redis.get(KEYS.n(3)), '1');
+  });
+});
+
+describe('V3-B stage 2: guesses layer, final standing', () => {
+  const players = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ userId: `t2_p${i}`, username: `p${i}` }));
+
+  test('#9 on-air guesses go into hfm:calls; the layer shows from 5 recorded guesses', async () => {
+    const h = harness(3);
+    const postId = await setupDay(h, 3);
+    const ps = players(5);
+    const calls = [120, 125, 130, 130, 190];
+    for (let i = 0; i < 4; i++) {
+      const p = okValue(await submitPlay(h, ps[i] ?? alice, postId, { take: 100 + i, call: calls[i] ?? 0 }));
+      assert.equal(p.guesses, null, `hidden at ${i + 1} players`);
+    }
+    assert.equal(h.redis.hashes.get(KEYS.calls(3))?.get('130'), '2');
+    const fifth = okValue(await submitPlay(h, ps[4] ?? alice, postId, { take: 150, call: 190 }));
+    assert.ok(fifth.guesses);
+    assert.equal(fifth.guesses.length, 20);
+    assert.equal(fifth.guesses[12], 2); // 100.0 + 100.5 → bin 12 (100–101 MHz)
+    assert.equal(fifth.guesses[13], 2); // 101.0 ×2
+    assert.equal(fifth.guesses[19], 1); // 107.0
+    assert.equal(fifth.guesses.reduce((a, b) => a + b, 0), 5);
+    // Guesses never enter T: T is the blend of the takes alone (Pineapple prior 56% / 26%).
+    assert.equal(fifth.t, blendMedian(histFromTakes([100, 101, 102, 103, 150]), priorFromLean(56, 26)));
+  });
+
+  test('#9 replays do not add guesses', async () => {
+    const h = harness(3);
+    const postId = await setupDay(h, 3);
+    okValue(await submitPlay(h, bob, postId, { take: 120, call: 120 }));
+    h.at(4, 0, 1);
+    await closeDay(h, 3);
+    const rp = okValue(await submitPlay(h, alice, postId, { take: 60, call: 60 }));
+    assert.equal(rp.mode, 'replay');
+    assert.equal(h.redis.hashes.get(KEYS.calls(3))?.has('60'), false);
+    assert.equal(h.redis.hashes.get(KEYS.calls(3))?.get('120'), '1');
+  });
+
+  test('#9 dev reset removes the guess too (field deleted at 0)', async () => {
+    const h = harness(3);
+    const postId = await setupDay(h, 3);
+    okValue(await submitPlay(h, bob, postId, { take: 120, call: 140 }));
+    okValue(await submitPlay(h, alice, postId, { take: 134, call: 140 }));
+    assert.equal(h.redis.hashes.get(KEYS.calls(3))?.get('140'), '2');
+    await devResetPlay(h, alice.userId, postId);
+    assert.equal(h.redis.hashes.get(KEYS.calls(3))?.get('140'), '1');
+    await devResetPlay(h, bob.userId, postId);
+    assert.equal(h.redis.hashes.get(KEYS.calls(3))?.has('140'), false);
+  });
+
+  test('#8 closeDay stores final counts; init gives yesterday standing (on-air only)', async () => {
+    const h = harness(2);
+    const post2 = await setupDay(h, 2);
+    const ps = players(5);
+    // Everyone takes 110 so T is fixed by the takes; calls spread the scores.
+    const calls = [110, 112, 120, 140, 180];
+    for (let i = 0; i < 5; i++) {
+      okValue(await submitPlay(h, ps[i] ?? alice, post2, { take: 110, call: calls[i] ?? 0 }));
+    }
+    h.at(3, 0, 5);
+    await closeDay(h, 2);
+    const rec2 = await readDay(h.redis, 2);
+    assert.ok(rec2?.finals);
+    assert.equal(Object.values(rec2.finals).reduce((a, b) => a + b, 0), 5);
+
+    const post3 = await setupDay(h, 3);
+    const p2 = ps[2] ?? alice;
+    const init = await getInit(h, p2, post3);
+    assert.ok(init.yesterday?.yourRank);
+    assert.equal(init.yesterday.yourRank.of, 5);
+    assert.equal(init.yesterday.yourRank.rank, 3);
+    assert.equal(init.yesterday.yourRank.topPct, 60);
+    const best = await getInit(h, ps[0] ?? alice, post3);
+    assert.deepEqual(best.yesterday?.yourRank, { rank: 1, of: 5, topPct: 20 });
+    // Didn't play yesterday → no standing.
+    const none = await getInit(h, alice, post3);
+    assert.equal(none.yesterday?.yourRank, null);
+
+    // A practice replay of yesterday is never ranked.
+    okValue(await submitPlay(h, alice, post2, { take: 110, call: 110 }));
+    const after = await getInit(h, alice, post3);
+    assert.equal(after.yesterday?.yourRank, null);
+  });
+
+  test('#8 a resumed closeDay still counts plays finalized by an earlier partial run', async () => {
+    const h = harness(2);
+    const post2 = await setupDay(h, 2);
+    okValue(await submitPlay(h, alice, post2, { take: 110, call: 110 }));
+    okValue(await submitPlay(h, bob, post2, { take: 110, call: 130 }));
+    // Simulate a crash after alice was rescored: her final is written, the day is still live.
+    const a = await readPlay(h.redis, 2, alice.userId);
+    assert.ok(a);
+    await h.redis.hSet(KEYS.plays(2), { [alice.userId]: JSON.stringify({ ...a, final: 100 }) });
+    h.at(3, 0, 5);
+    await closeDay(h, 2);
+    const rec2 = await readDay(h.redis, 2);
+    assert.equal(Object.values(rec2?.finals ?? {}).reduce((x, y) => x + y, 0), 2);
+  });
+});
+
+describe('parseFinals (V3-B #8 day field)', () => {
+  test('keeps 0..100 → positive integer counts, rejects junk', () => {
+    assert.deepEqual(parseFinals('{"84":3,"61":1}'), { '84': 3, '61': 1 });
+    assert.deepEqual(parseFinals('{"101":1,"-1":2,"50":0,"40":1.5,"x":1,"30":"2","20":2}'), { '20': 2 });
+    assert.equal(parseFinals(undefined), null);
+    assert.equal(parseFinals('nope'), null);
+    assert.equal(parseFinals('[1,2]'), null);
   });
 });

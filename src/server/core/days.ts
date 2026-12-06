@@ -15,6 +15,7 @@ import { broadcastNo, dayNumber } from '../../shared/day.ts';
 import {
   GREAT_GUESS_MIN,
   blendMedian,
+  finalsCounts,
   histTotal,
   isEstimate,
   points,
@@ -301,11 +302,18 @@ export const closeDay = async (
     const nFinal = histTotal(hist);
 
     let rescored = 0;
+    /** Every on-air final (also ones a crashed earlier run already wrote), for ranks (V3-B #8). */
+    const finals: number[] = [];
     const plays = await redis.hGetAll(KEYS.plays(day));
     for (const [userId, json] of Object.entries(plays)) {
       const play = parsePlay(json);
-      if (!play || play.mode !== 'onair' || play.final !== null) continue;
+      if (!play || play.mode !== 'onair') continue;
+      if (play.final !== null) {
+        finals.push(play.final);
+        continue;
+      }
       const final = points(play.call, tFinal);
+      finals.push(final);
       await redis.zAdd(KEYS.lb(day), { member: userId, score: lbScore(final, play.at) });
       const userKey = KEYS.user(userId);
       await redis.hIncrBy(userKey, 'totalFinal', final);
@@ -323,6 +331,7 @@ export const closeDay = async (
       status: 'closed',
       tFinal: String(tFinal),
       nFinal: String(nFinal),
+      finals: JSON.stringify(finalsCounts(finals)),
       closedAt: String(deps.now()),
     });
     const lastClosed = Number((await redis.hGet(KEYS.meta, 'lastClosedDay')) ?? '0');

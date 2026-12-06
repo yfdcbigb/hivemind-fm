@@ -8,7 +8,7 @@ const user = { name: 'a', streak: 0, maxStreak: 0, streakLost: false, played: 0,
 const played: PlayResult = {
   type: 'play', day: 3, no: 3, mode: 'onair', take: 100, call: 100, t: 100, points: 100, band: 'LOCKED ON', bars: 5,
   status: 'live', submitPoints: 100, finalPoints: null, range: null, offMhz: 0, formula: '100 × e^(−0.0²/8) = 100', n: 1,
-  houseWeight: 0.9, hist: [], pins: [100], percentile: null, streak: 1, alreadyPlayed: true, counted: true,
+  houseWeight: 0.9, hist: [], guesses: null, pins: [100], percentile: null, streak: 1, alreadyPlayed: true, counted: true,
   shared: false, closesAt: 0,
 };
 

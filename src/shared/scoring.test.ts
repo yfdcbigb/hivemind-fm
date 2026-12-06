@@ -39,6 +39,11 @@ import {
   emptyHist,
   liveScoreRange,
   scoreRange,
+  GUESS_LAYER_MIN_N,
+  TOP_PCT_MIN_N,
+  finalRank,
+  finalsCounts,
+  guessBins,
 } from './scoring.ts';
 
 /** Prior used by the §3.2 worked examples: 50% / 20% → μ0 = 100, σ0 = 40. */
@@ -436,5 +441,41 @@ describe('histogram bins and pins (§6.4, §7.2)', () => {
   test('pins list each take while n < 20, null from 20', () => {
     assert.deepEqual(listenerPins(histFromTakes([150, 120, 150])), [120, 150, 150]);
     assert.equal(listenerPins(histFromTakes(thirtyTakes())), null);
+  });
+});
+
+describe('V3-B #9 guesses layer bins', () => {
+  test('20 bins of 1 MHz, same binning as the opinion bars', () => {
+    const bins = guessBins(histFromTakes([0, 9, 10, 142, 145, 200, 199]));
+    assert.equal(bins.length, BIN_COUNT);
+    assert.equal(bins[0], 2);
+    assert.equal(bins[1], 1);
+    assert.equal(bins[14], 2);
+    assert.equal(bins[19], 2);
+    assert.equal(bins.reduce((a, b) => a + b, 0), 7);
+    assert.equal(GUESS_LAYER_MIN_N, 5);
+  });
+});
+
+describe('V3-B #8 final standing', () => {
+  test('finalsCounts ignores junk', () => {
+    assert.deepEqual(finalsCounts([84, 84, 61, 100, -1, 101, 3.5]), { '84': 2, '61': 1, '100': 1 });
+  });
+  test('rank = 1 + strictly higher scores; ties share the better rank', () => {
+    const c = finalsCounts([100, 84, 84, 61, 8, 8, 0, 0, 0, 0]);
+    assert.deepEqual(finalRank(c, 100), { rank: 1, of: 10, topPct: 10 });
+    assert.deepEqual(finalRank(c, 84), { rank: 2, of: 10, topPct: 20 });
+    assert.deepEqual(finalRank(c, 61), { rank: 4, of: 10, topPct: 40 });
+    assert.deepEqual(finalRank(c, 0), { rank: 7, of: 10, topPct: 70 });
+  });
+  test('top % rounds up (never flatters) and is at least 1', () => {
+    const many = finalsCounts([100, ...Array.from({ length: 299 }, () => 50)]);
+    assert.equal(finalRank(many, 100)?.topPct, 1);
+    assert.equal(finalRank(finalsCounts([90, 80, 70]), 80)?.topPct, 67);
+  });
+  test('null when nobody is ranked or your score is not among them', () => {
+    assert.equal(finalRank({}, 50), null);
+    assert.equal(finalRank(finalsCounts([90, 80]), 85), null);
+    assert.equal(TOP_PCT_MIN_N, 5);
   });
 });
