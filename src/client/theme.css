@@ -1,0 +1,384 @@
+/*
+ * HIVEMIND FM theme (design §5.1–5.3, §5.5): a 1970s tabletop transistor radio.
+ * Shared by splash.css (no Tailwind, must stay tiny) and game.css.
+ * Rules: solid fills, 3 px ink outlines on large shapes / 2 px on small ones,
+ * flat 4 px offset ink shadows, radius 14 px cabinet / 8 px buttons.
+ * No gradients, glow, blur or raster images.
+ */
+@layer base, components;
+
+/* Archivo Black (OFL), bundled locally from @fontsource, latin subset woff2. */
+@font-face {
+  font-family: 'Archivo Black';
+  font-style: normal;
+  /* One heavy face; claiming 400–900 stops browsers from faking a bolder one. */
+  font-weight: 400 900;
+  font-display: swap;
+  src: url('@fontsource/archivo-black/files/archivo-black-latin-400-normal.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  /* §5.2 palette — the only colours in the app. */
+  --wall: #23413b;
+  --cabinet: #7a4a2a;
+  --cabinet-dark: #5a341c;
+  --face: #f2e4c4;
+  --ink: #1c1714;
+  --needle: #e4432d;
+  --take: #2f6db5;
+  --signal: #f2b33d;
+  --house: rgb(28 23 20 / 0.3);
+  --poleA: #2e9c8a;
+  --poleB: #8c3b6e;
+  --lamp-on: #7bc74d;
+  --lamp-off: #4a3b30;
+
+  --font-display: 'Archivo Black', 'Arial Black', 'Helvetica Neue', system-ui, sans-serif;
+  --font-body: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --outline: 3px solid var(--ink);
+  --outline-sm: 2px solid var(--ink);
+  --shadow: 4px 4px 0 var(--ink);
+  --shadow-sm: 2px 2px 0 var(--ink);
+  --radius: 14px;
+  --radius-btn: 8px;
+
+  color-scheme: only light;
+}
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+  html,
+  body {
+    margin: 0;
+    min-height: 100%;
+    /* Same pine wallpaper in light and dark Reddit modes; faint hard pinstripe. */
+    background-color: var(--wall);
+    background-image: repeating-linear-gradient(
+      90deg,
+      rgb(28 23 20 / 0.14) 0 2px,
+      transparent 2px 22px
+    );
+    color: var(--face);
+    font-family: var(--font-body);
+    font-size: 15px;
+    line-height: 1.35;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+  }
+  p,
+  h1,
+  h2,
+  h3,
+  ol,
+  ul {
+    margin: 0;
+  }
+  button,
+  input {
+    font: inherit;
+    color: inherit;
+  }
+}
+
+@layer components {
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+  .display {
+    font-family: var(--font-display);
+    font-weight: 900;
+    letter-spacing: 0.01em;
+  }
+  .hidden {
+    display: none !important;
+  }
+
+  /* ---------- top bar ---------- */
+  .hfm-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    color: var(--face);
+  }
+  .hfm-logo {
+    font-family: var(--font-display);
+    font-weight: 900;
+    font-size: 18px;
+    letter-spacing: 0.02em;
+    line-height: 1;
+    white-space: nowrap;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  /* ---------- lamps (§5.5: warm-up, blink, flip) ---------- */
+  .lamp {
+    position: relative;
+    display: inline-block;
+    flex: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: var(--outline-sm);
+    background: var(--lamp-off);
+    vertical-align: middle;
+  }
+  .lamp.on {
+    background: var(--lamp-on);
+  }
+  /* Flat highlight dot, no gradient. */
+  .lamp.on::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: var(--face);
+  }
+  .lamp.blink {
+    animation: lamp-blink 0.9s steps(1, end) infinite;
+  }
+  .lamp.warm {
+    animation: lamp-warm 300ms ease-out both;
+  }
+  @keyframes lamp-blink {
+    50% {
+      background: var(--lamp-on);
+    }
+  }
+  @keyframes lamp-warm {
+    from {
+      background: var(--lamp-off);
+    }
+  }
+
+  /* ---------- chips ---------- */
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border: var(--outline-sm);
+    border-radius: 999px;
+    background: var(--face);
+    color: var(--ink);
+    font-size: 13px;
+    font-weight: 800;
+    line-height: 1.25;
+  }
+  .chip.dark {
+    background: var(--ink);
+    color: var(--face);
+  }
+  .chip.amber {
+    background: var(--signal);
+  }
+
+  /* ---------- the radio ---------- */
+  .cabinet {
+    position: relative;
+    background: var(--cabinet);
+    border: var(--outline);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 10px 10px 0;
+  }
+  .faceplate {
+    background: var(--face);
+    color: var(--ink);
+    border: var(--outline-sm);
+    border-radius: 10px;
+    padding: 8px;
+  }
+  /* Bottom strip: tuning knob, speaker grille, volume knob. */
+  .cabinet-foot {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 40px;
+    padding: 0 2px;
+  }
+  .knob {
+    position: relative;
+    flex: none;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    border: var(--outline-sm);
+    background: var(--face);
+    box-shadow: var(--shadow-sm);
+  }
+  .knob > i {
+    position: absolute;
+    inset: 0;
+    transition: transform 120ms ease-out;
+  }
+  .knob > i::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 2px;
+    width: 3px;
+    height: 8px;
+    margin-left: -1.5px;
+    border-radius: 2px;
+    background: var(--ink);
+  }
+  .grille {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .grille i {
+    display: block;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--cabinet-dark);
+  }
+
+  /* Readout window: ink glass with amber digits. */
+  .readout {
+    background: var(--ink);
+    color: var(--signal);
+    border-radius: 6px;
+    padding: 6px 10px 5px;
+    text-align: center;
+    min-height: 62px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .readout-main {
+    font-family: var(--font-display);
+    font-weight: 900;
+    font-size: 28px;
+    line-height: 1.05;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .readout-sub {
+    color: var(--face);
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    line-height: 1.3;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .readout.compact {
+    min-height: 52px;
+    padding: 4px 10px;
+  }
+  .readout.compact .readout-main {
+    font-size: 24px;
+  }
+
+  .pole {
+    padding: 2px 8px;
+    border: var(--outline-sm);
+    border-radius: 6px;
+    font-family: var(--font-display);
+    font-weight: 900;
+    font-size: 13px;
+    line-height: 1.3;
+    text-transform: uppercase;
+    max-width: 48%;
+    overflow-wrap: anywhere;
+  }
+  .pole.b {
+    text-align: right;
+  }
+  .pole.a {
+    background: var(--poleA);
+    color: var(--ink);
+  }
+  .pole.b {
+    background: var(--poleB);
+    color: var(--face);
+  }
+  .poles {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 8px;
+    margin-top: 6px;
+  }
+
+  .subject {
+    font-family: var(--font-display);
+    font-weight: 900;
+    font-size: 22px;
+    line-height: 1.15;
+  }
+
+  /* ---------- buttons ---------- */
+  .btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 52px;
+    padding: 8px 16px;
+    border: var(--outline);
+    border-radius: var(--radius-btn);
+    box-shadow: var(--shadow);
+    font-family: var(--font-display);
+    font-weight: 900;
+    font-size: 20px;
+    line-height: 1.1;
+    letter-spacing: 0.03em;
+    text-align: center;
+    cursor: pointer;
+    background: var(--face);
+    color: var(--ink);
+    transition:
+      transform 80ms ease-out,
+      box-shadow 80ms ease-out;
+  }
+  .btn:active:not(:disabled) {
+    transform: translate(3px, 3px);
+    box-shadow: 1px 1px 0 var(--ink);
+  }
+  .btn:focus-visible {
+    outline: 3px dashed var(--signal);
+    outline-offset: 3px;
+  }
+  .btn:disabled {
+    cursor: default;
+    box-shadow: none;
+    transform: translate(2px, 2px);
+    background: var(--lamp-off);
+    color: var(--face);
+    opacity: 0.85;
+  }
+  .btn.primary {
+    background: var(--needle);
+    color: var(--face);
+  }
+  .btn.take {
+    background: var(--take);
+    color: var(--face);
+  }
+  .btn.small {
+    min-height: 44px;
+    font-size: 15px;
+    padding: 6px 12px;
+  }
+  .btn.primary:disabled,
+  .btn.take:disabled {
+    background: var(--lamp-off);
+  }
+}

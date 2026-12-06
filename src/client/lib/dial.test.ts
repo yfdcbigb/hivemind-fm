@@ -5,6 +5,7 @@ import {
   DIAL_PAD,
   DIAL_W,
   binX,
+  knobAngle,
   pctOf,
   posFromClientX,
   ticks,
@@ -40,9 +41,9 @@ describe('dial geometry', () => {
 });
 
 describe('posFromClientX (drag value mapping)', () => {
-  // Band rendered at 720 px wide starting at x = 100 → 2 px per SVG unit.
+  // Band rendered at 2 px per SVG unit, starting at x = 100.
   const left = 100;
-  const width = 720;
+  const width = DIAL_W * 2;
 
   test('band ends → 0 and 200', () => {
     assert.equal(posFromClientX(left + DIAL_PAD * 2, left, width), 0);
@@ -59,7 +60,7 @@ describe('posFromClientX (drag value mapping)', () => {
   });
 
   test('rounds to the nearest 0.1 MHz', () => {
-    // 134 grid units → x = 24 + 134/200·312 = 233.04 SVG → 466.08 px + left
+    // 134 grid units → x = PAD + 134/200·BAND_W SVG units → ×2 px + left
     const px = left + (DIAL_PAD + (134 / 200) * (DIAL_W - 2 * DIAL_PAD)) * 2;
     assert.equal(posFromClientX(px + 0.4, left, width), 134);
     assert.equal(formatFm(posFromClientX(px, left, width)), '101.4');
@@ -122,5 +123,14 @@ describe('readout (units ↔ MHz text)', () => {
     assert.equal(readout(134, 'Crime', 'Delicacy'), '101.4 FM · leans DELICACY');
     assert.equal(readout(100, 'Crime', 'Delicacy'), '98.0 FM · dead centre');
     assert.equal(readout(0, 'Crime', 'Delicacy'), '88.0 FM · leans CRIME');
+  });
+});
+
+describe('knobAngle', () => {
+  test('sweeps 270° across the band', () => {
+    assert.equal(knobAngle(0), -135);
+    assert.equal(knobAngle(100), 0);
+    assert.equal(knobAngle(200), 135);
+    assert.equal(knobAngle(-20), -135);
   });
 });

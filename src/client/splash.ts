@@ -3,11 +3,11 @@
  * under the 60 KB gz splash budget. Fetches /api/init, renders the start card
  * and hands the response to game.html through sessionStorage.
  */
-import './index.css';
+import './splash.css';
 
 import { context, requestExpandedMode, showLoginPrompt } from '@devvit/web/client';
 import type { InitResponse } from '../shared/api';
-import { pctOf } from './lib/dial';
+import { knobAngle, xOf } from './lib/dial';
 import { type SplashView, splashView } from './lib/format';
 import { HANDOFF_KEY, encodeHandoff, isInitResponse } from './lib/handoff';
 import { writeSession } from './storage';
@@ -25,31 +25,54 @@ const setLine = (id: string, text: string | null): void => {
   node.classList.toggle('hidden', !text);
 };
 
-const needle = (p: number, kind: '' | 'take' | 'crowd' | 'idle'): HTMLElement => {
-  const n = document.createElement('span');
-  n.className = kind ? `needle ${kind}` : 'needle';
-  n.style.left = `${pctOf(p)}%`;
-  return n;
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/** One needle on the static splash dial: ink outline + coloured line. */
+const mark = (p: number, kind: '' | 'take' | 'crowd', top: number, sway = false): SVGElement[] =>
+  ['mark-outline', `mark ${kind}`].map((cls) => {
+    const line = document.createElementNS(SVG_NS, 'line');
+    const x = String(xOf(p));
+    line.setAttribute('class', `${cls}${sway ? ' sway' : ''}`);
+    line.setAttribute('x1', x);
+    line.setAttribute('x2', x);
+    line.setAttribute('y1', String(top));
+    line.setAttribute('y2', '41');
+    return line;
+  });
+
+const setKnob = (p: number): void => {
+  const i = document.querySelector<HTMLElement>('.knob > i');
+  if (i) i.style.transform = `rotate(${knobAngle(p)}deg)`;
 };
+
+let warmed = false;
 
 const render = (): void => {
   const lamp = el('lamp');
   const onair = el('onair');
   const retry = el('retry');
 
+  const btn = el('btn');
   if (!data) {
     lamp?.classList.toggle('blink', !failed);
     lamp?.classList.remove('on');
-    setLine('header', failed ? 'NO SIGNAL' : 'WARMING UP…');
+    if (onair) onair.textContent = failed ? 'OFF AIR' : 'ON AIR';
+    setLine('header', failed ? null : 'WARMING UP…');
+    setLine('subject', failed ? 'NO SIGNAL' : 'Tuning in…');
     setLine('meta', failed ? "Couldn't reach the station." : null);
     retry?.classList.toggle('hidden', !failed);
+    btn?.classList.toggle('hidden', failed);
     return;
   }
   retry?.classList.add('hidden');
+  btn?.classList.remove('hidden');
   view = splashView(data, Date.now());
 
   lamp?.classList.remove('blink');
   lamp?.classList.toggle('on', view.lampOn);
+  // §5.5: the dial lamp warms up once when the station answers.
+  if (!warmed && view.lampOn) lamp?.classList.add('warm');
+  warmed = true;
   if (onair) onair.textContent = view.lampOn ? 'ON AIR' : 'OFF AIR';
   setLine('header', view.header);
   setLine('subject', view.subject);
@@ -58,17 +81,23 @@ const render = (): void => {
   setLine('meta', view.meta);
   setLine('played', view.played);
   setLine('streak', view.streak);
+  el('streakRow')?.classList.toggle('hidden', !view.streak);
   setLine('yesterday', view.yesterday);
 
-  const btn = el('btn');
-  if (btn) btn.textContent = view.button.label;
+  if (btn) {
+    btn.textContent = view.button.label;
+    btn.classList.toggle('long', view.button.label.length > 17);
+  }
 
-  const band = el('band');
-  if (band) {
+  const marks = el('marks');
+  if (marks) {
     const m = view.markers;
-    band.replaceChildren(
-      ...(m ? [needle(m.take, 'take'), needle(m.t, 'crowd'), needle(m.call, '')] : [needle(100, 'idle')])
+    marks.replaceChildren(
+      ...(m
+        ? [...mark(m.t, 'crowd', 3), ...mark(m.take, 'take', 14), ...mark(m.call, '', 8)]
+        : mark(100, '', 3, true))
     );
+    setKnob(m ? m.call : 100);
   }
 };
 

@@ -237,7 +237,7 @@ describe('splash lines (§6.1)', () => {
     assert.equal(yesterdayLine(null), null);
   });
   test('streak line', () => {
-    assert.equal(streakLine(user()), 'STREAK 4 · Best 92');
+    assert.equal(streakLine(user()), 'Streak 4 · Best 92');
     assert.equal(streakLine(user({ played: 0 })), null);
     assert.equal(streakLine(null), null);
     assert.equal(
@@ -255,7 +255,7 @@ describe('splashView states (§6.1)', () => {
   test('fresh', () => {
     const v = splashView(init(), NOON);
     assert.equal(v.header, 'BROADCAST #3 · WED DEC 9');
-    assert.equal(v.meta, '214 listeners tuned in · closes in 12h 0m');
+    assert.equal(v.meta, '214 listeners · closes in 12h 0m');
     assert.deepEqual(v.button, { label: 'TUNE IN', action: 'expand' });
     assert.equal(v.lampOn, true);
     assert.equal(v.played, null);

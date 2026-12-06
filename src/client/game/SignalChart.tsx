@@ -2,6 +2,7 @@ import { useId } from 'react';
 import type { HistBin } from '../../shared/scoring';
 import { BIN_W, DIAL_W, binX, xOf } from '../lib/dial';
 import { chartHeights } from '../lib/format';
+import { BARS_START_MS, BAR_STAGGER_MS } from './timing';
 
 type SignalChartProps = {
   bins: readonly HistBin[];
@@ -10,9 +11,10 @@ type SignalChartProps = {
   animate: boolean;
 };
 
-const H = 84;
-const BASE = 80;
-const MAX_BAR = 66;
+const H = 70;
+const BASE = 68;
+const MAX_BAR = 60;
+
 
 /**
  * CROWD SIGNAL histogram (design §6.4): 20 bins of 1 MHz aligned with the
@@ -27,7 +29,7 @@ export const SignalChart = ({ bins, t, animate }: SignalChartProps) => {
       <defs>
         <pattern id={hatchId} patternUnits="userSpaceOnUse" width={6} height={6} patternTransform="rotate(45)">
           <rect width={6} height={6} fill="var(--face)" />
-          <line x1={0} y1={0} x2={0} y2={6} stroke="var(--ink)" strokeWidth={2.5} opacity={0.35} />
+          <line x1={0} y1={0} x2={0} y2={6} stroke="var(--house)" strokeWidth={2.5} />
         </pattern>
       </defs>
       {heights.map((h, i) => {
@@ -37,7 +39,7 @@ export const SignalChart = ({ bins, t, animate }: SignalChartProps) => {
           <g
             key={i}
             className={animate ? 'bar' : undefined}
-            style={animate ? { animationDelay: `${i * 25}ms` } : undefined}
+            style={animate ? { animationDelay: `${BARS_START_MS + i * BAR_STAGGER_MS}ms` } : undefined}
           >
             {h.house > 0.5 && (
               <rect
@@ -65,7 +67,7 @@ export const SignalChart = ({ bins, t, animate }: SignalChartProps) => {
         );
       })}
       <line x1={xOf(0)} x2={xOf(200)} y1={BASE} y2={BASE} stroke="var(--ink)" strokeWidth={2} />
-      <line x1={xOf(t)} x2={xOf(t)} y1={4} y2={BASE} stroke="var(--ink)" strokeWidth={1.5} strokeDasharray="3 3" />
+      <line x1={xOf(t)} x2={xOf(t)} y1={2} y2={BASE} stroke="var(--ink)" strokeWidth={1.5} strokeDasharray="3 3" />
     </svg>
   );
 };

@@ -1,0 +1,180 @@
+/* Inline splash (design §6.1): theme only, no Tailwind, keep it tiny. */
+@import './theme.css';
+
+html,
+body {
+  height: 100%;
+}
+.splash {
+  min-height: 100%;
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 10px 12px 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.splash-cab {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--face);
+}
+.splash-cab .hfm-top {
+  min-height: 28px;
+  justify-content: space-between;
+}
+.onair {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 6px;
+  border: var(--outline-sm);
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--face);
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.splash-header {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  margin-top: -4px;
+}
+.splash-dial {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-top: 6px;
+  overflow: visible;
+}
+.scale-num {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: 11px;
+  fill: var(--ink);
+  text-anchor: middle;
+  /* Printed on the dial glass, in front of the needle: cream halo. */
+  stroke: var(--face);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+.scale-ticks,
+.scale-band {
+  stroke: var(--ink);
+  stroke-width: 2;
+  fill: none;
+}
+.scale-band {
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.scale-a,
+.scale-b {
+  stroke-width: 4;
+}
+.scale-a {
+  stroke: var(--poleA);
+}
+.scale-b {
+  stroke: var(--poleB);
+}
+.mark {
+  stroke: var(--needle);
+  stroke-width: 3;
+  stroke-linecap: round;
+  paint-order: stroke;
+}
+.mark.take {
+  stroke: var(--take);
+}
+.mark.crowd {
+  stroke: var(--signal);
+}
+.mark-outline {
+  stroke: var(--ink);
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+.mark.sway,
+.mark-outline.sway {
+  animation: sway 3s ease-in-out infinite alternate;
+}
+/* ±0.3 MHz idle sway (§5.5); 1 grid unit = 1.32 SVG units. */
+@keyframes sway {
+  from {
+    transform: translateX(-4px);
+  }
+  to {
+    transform: translateX(4px);
+  }
+}
+.splash-line {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.splash-line.small {
+  font-weight: 600;
+  opacity: 0.92;
+}
+#streakRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#streakRow.hidden {
+  display: none;
+}
+.flame {
+  width: 14px;
+  height: 16px;
+  flex: none;
+  fill: var(--needle);
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+.splash .btn {
+  min-height: 52px;
+  font-size: 22px;
+}
+.splash .btn.long {
+  font-size: 18px;
+  letter-spacing: 0;
+}
+.splash .cabinet-foot {
+  height: 34px;
+  margin-top: -2px;
+}
+.splash .subject {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+/* Short inline frames: drop the decorative foot first. */
+@media (max-height: 470px) {
+  .splash .cabinet-foot {
+    display: none;
+  }
+  .splash-cab {
+    padding-bottom: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}

@@ -122,7 +122,7 @@ export const streakLine = (user: UserSummary | null): string | null => {
   if (!user || user.played === 0) return null;
   if (user.streakLost) return 'Streak lost — tune in today to restart';
   const best = user.best === null ? '' : ` · Best ${user.best}`;
-  return `STREAK ${user.streak}${best}`;
+  return `Streak ${user.streak}${best}`;
 };
 
 /** 7 ON AIR lamps; the first `streak` (max 7) are lit. */
@@ -191,7 +191,7 @@ export const splashView = (init: InitResponse, nowMs: number): SplashView => {
     meta = `OFF AIR · ${final}${listeners}`;
   } else {
     const left = init.closesAt === null ? '' : ` · closes in ${formatCountdown(init.closesAt - nowMs)}`;
-    meta = `${listeners} tuned in${left}`;
+    meta = `${listeners}${left}`;
   }
 
   let button: SplashButton;

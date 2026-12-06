@@ -11,25 +11,25 @@ export const useNow = (intervalMs = 30_000): number => {
 };
 
 /**
- * Counts 0 → target over `durationMs` when `animate` is true; otherwise
- * returns the target straight away (reduced motion, revisits).
+ * Counts 0 → target over `durationMs` (after `delayMs`) when `animate` is
+ * true; otherwise returns the target straight away (reduced motion, revisits).
  */
-export const useCountUp = (target: number, durationMs: number, animate: boolean): number => {
+export const useCountUp = (target: number, durationMs: number, animate: boolean, delayMs = 0): number => {
   const [value, setValue] = useState(0);
   const [done, setDone] = useState(false);
   useEffect(() => {
     if (!animate) return;
     let raf = 0;
-    const start = performance.now();
+    const start = performance.now() + delayMs;
     const tick = (t: number) => {
-      const k = Math.min(1, (t - start) / durationMs);
+      const k = Math.max(0, Math.min(1, (t - start) / durationMs));
       setValue(Math.round(target * (1 - (1 - k) ** 3)));
       if (k < 1) raf = requestAnimationFrame(tick);
       else setDone(true);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [target, durationMs, animate]);
+  }, [target, durationMs, animate, delayMs]);
   return !animate || done ? target : value;
 };
 

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" class="h-full">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta
@@ -8,12 +8,17 @@
     />
     <title>HIVEMIND FM</title>
   </head>
-  <body class="h-full">
+  <body>
     <div id="root">
-      <!-- Static skeleton until React mounts (design §6.8). -->
+      <!-- Static radio skeleton until React mounts (design §6.8). -->
       <div class="hfm-app">
         <header class="hfm-top"><span class="hfm-logo">HIVEMIND FM</span><span class="lamp blink"></span></header>
-        <div class="radio"><div class="faceplate"><div class="readout tuning">WARMING UP…</div></div></div>
+        <div class="cabinet">
+          <div class="faceplate faceplate-stack">
+            <div class="readout"><div class="readout-main tuning">WARMING UP…</div><div class="readout-sub">&nbsp;</div></div>
+          </div>
+          <div class="cabinet-foot"><span class="knob"><i></i></span><span class="grille"><i></i><i></i><i></i><i></i></span><span class="knob"><i></i></span></div>
+        </div>
       </div>
     </div>
     <script type="module" src="game.tsx"></script>

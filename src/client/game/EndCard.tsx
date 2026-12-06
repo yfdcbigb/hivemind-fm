@@ -7,6 +7,7 @@ import { apiPost } from '../api';
 import { toast } from '../toast';
 import { absoluteUrl, lamps, nextBroadcastIn, postUrl, statusLabel } from '../lib/format';
 import { SignalBars } from './SignalBars';
+import { LAMP_FLIP_MS } from './timing';
 
 type ShareState =
   | { kind: 'idle' }
@@ -19,6 +20,8 @@ type EndCardProps = {
   init: InitResponse;
   play: PlayResult;
   now: number;
+  /** Fresh reveal with motion: the newest streak lamp flips on (§5.5). */
+  animate: boolean;
   onLogbook: () => void;
 };
 
@@ -32,7 +35,7 @@ const copy = async (text: string): Promise<boolean> => {
 };
 
 /** End card (design §6.5): score, streak, stats, share to the thread, countdown. */
-export const EndCard = ({ init, play, now, onLogbook }: EndCardProps) => {
+export const EndCard = ({ init, play, now, animate, onLogbook }: EndCardProps) => {
   const [why, setWhy] = useState('');
   const [share, setShare] = useState<ShareState>(
     play.shared ? { kind: 'already', message: 'POSTED ✓' } : { kind: 'idle' }
@@ -81,23 +84,31 @@ export const EndCard = ({ init, play, now, onLogbook }: EndCardProps) => {
     setShare({ kind: 'error', message: res.message, copied });
   };
 
-  const lit = lamps(play.streak);
+  // Last 7 broadcasts, today on the right: the newest `streak` lamps are lit.
+  const lit = lamps(play.streak).reverse();
+  const flipNewest = animate && play.counted;
 
   return (
     <section className="card flex flex-col gap-3">
-      <div className="flex items-center justify-between">
-        <div className="font-black num">
+      <div className="end-head num">
+        <span>
           BROADCAST #{play.day} · {play.points} {label}
-        </div>
+        </span>
         <SignalBars bars={play.bars} />
       </div>
 
-      <div className="flex items-center gap-2 flex-wrap">
-        <span className="font-extrabold text-xs">ON AIR</span>
-        {lit.map((on, i) => (
-          <span key={i} className={`lamp${on ? ' on' : ''}`} />
-        ))}
-        <span className="text-sm font-bold num">
+      <div className="lamp-row num">
+        <span className="kicker">ON AIR</span>
+        <span className="lamps" role="img" aria-label={`Streak ${play.streak}`}>
+          {lit.map((on, i) => (
+            <span
+              key={i}
+              className={`lamp${on ? ' on' : ''}${on && flipNewest && i === lit.length - 1 ? ' flip' : ''}`}
+              style={on && flipNewest && i === lit.length - 1 ? { animationDelay: `${LAMP_FLIP_MS}ms` } : undefined}
+            />
+          ))}
+        </span>
+        <span>
           streak {play.streak}
           {user ? ` · best ${user.maxStreak}` : ''}
         </span>
@@ -143,7 +154,7 @@ export const EndCard = ({ init, play, now, onLogbook }: EndCardProps) => {
         </button>
       ) : (
         <div className="flex flex-col gap-2">
-          <label className="font-extrabold text-sm" htmlFor="why">
+          <label className="kicker" htmlFor="why">
             Why {formatFm(play.take)}?
           </label>
           <input
@@ -181,11 +192,9 @@ export const EndCard = ({ init, play, now, onLogbook }: EndCardProps) => {
         </div>
       )}
 
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-sm font-bold num">
-          NEXT BROADCAST IN {nextBroadcastIn(init.currentDay, now)}
-        </span>
-        <button type="button" className="btn small" style={{ width: 'auto' }} onClick={onLogbook}>
+      <div className="flex items-center justify-between gap-3 border-t-2 border-dashed border-[var(--ink)] pt-3">
+        <span className="kicker num">NEXT BROADCAST IN {nextBroadcastIn(init.currentDay, now)}</span>
+        <button type="button" className="btn small w-auto shrink-0" onClick={onLogbook}>
           LOGBOOK
         </button>
       </div>

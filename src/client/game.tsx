@@ -1,4 +1,4 @@
-import './index.css';
+import './game.css';
 
 import { context, showLoginPrompt } from '@devvit/web/client';
 import { type ReactNode, StrictMode, useCallback, useEffect, useRef, useState } from 'react';
@@ -9,13 +9,16 @@ import { type ApiResult, apiGet, apiPost } from './api';
 import { DebugPanel } from './game/DebugPanel';
 import { Dial, type DialMode } from './game/Dial';
 import { EndCard } from './game/EndCard';
+import { Flame } from './game/Flame';
 import { useNow } from './game/hooks';
 import { Logbook } from './game/Logbook';
 import { Reveal } from './game/Reveal';
 import { SignalChart } from './game/SignalChart';
+import { SCORE_START_MS, SIGNAL_FILL_MS, SWEEP_START_MS, TUNING_MS } from './game/timing';
+import { knobAngle } from './lib/dial';
 import { chartHeader, firstListenerNote } from './lib/format';
 import { HANDOFF_KEY, decodeHandoff } from './lib/handoff';
-import { prefersReducedMotion, readSession } from './storage';
+import { prefersReducedMotion, readLocal, readSession, writeLocal } from './storage';
 import { toast } from './toast';
 
 type Phase = 'take' | 'call' | 'submitting' | 'reveal';
@@ -31,8 +34,8 @@ type Game = {
   rolledOver: boolean;
 };
 
-/** Minimum TUNING… time before the reveal (design §5.5). */
-const TUNING_MS = 700;
+/** localStorage flag: the hatched-bars explainer chip was dismissed (§6.2). */
+const HATCH_SEEN_KEY = 'hfm:hatchSeen';
 
 const gameFrom = (init: InitResponse | null): Game => ({
   phase: init?.play ? 'reveal' : 'take',
@@ -65,14 +68,20 @@ type TopBarProps = {
   onRules?: () => void;
 };
 
+/** 44 px top bar (§6.3): logo + lamp · `#3 · Pineapple on pizza` · streak flame · `?`. */
 const TopBar = ({ title, streak, lamp, onLogoTap, onRules }: TopBarProps) => (
   <header className="hfm-top">
     <span className="hfm-logo" onClick={onLogoTap}>
       HIVEMIND FM
     </span>
-    <span className={`lamp${lamp === 'on' ? ' on' : ''}${lamp === 'blink' ? ' blink' : ''}`} />
-    <span className="grow">{title}</span>
-    {streak > 0 && <span className="chip num">STREAK {streak}</span>}
+    <span className={`lamp${lamp === 'on' ? ' on warm' : ''}${lamp === 'blink' ? ' blink' : ''}`} />
+    <span className="title">{title}</span>
+    {streak > 0 && (
+      <span className="streak-badge num" aria-label={`Streak ${streak}`}>
+        <Flame />
+        {streak}
+      </span>
+    )}
     {onRules && (
       <button type="button" className="icon-btn" aria-label="How to play" onClick={onRules}>
         ?
@@ -81,33 +90,77 @@ const TopBar = ({ title, streak, lamp, onLogoTap, onRules }: TopBarProps) => (
   </header>
 );
 
-const RulesCard = ({ onClose }: { onClose: () => void }) => (
-  <section className="card text-[15px]">
-    <ol className="list-decimal pl-5 flex flex-col gap-1">
+/** 4-line rules card as a sheet from the bottom (§6.2); never covers the dial when closed. */
+const RulesSheet = ({ onClose }: { onClose: () => void }) => (
+  <section className="sheet" role="dialog" aria-label="How to play">
+    <p className="kicker mb-2">HOW TO PLAY</p>
+    <ol>
       <li>Tune to your honest take.</li>
       <li>Guess where the crowd's middle (median) lands.</li>
       <li>Score = 100 − 20 × MHz off.</li>
       <li>Live until 00:00 UTC, then it locks. One play a day.</li>
     </ol>
-    <button type="button" className="link-btn" onClick={onClose}>
-      got it
+    <button type="button" className="btn small mt-3" onClick={onClose}>
+      GOT IT
     </button>
   </section>
 );
 
-/** Loading / error frame: the faceplate skeleton with a status readout (§6.8). */
-const Shell = ({ readout, children, onLogoTap }: { readout: string; children?: ReactNode; onLogoTap: () => void }) => (
-  <div className="hfm-app">
-    <TopBar title="" streak={0} lamp={readout === 'NO SIGNAL' ? 'off' : 'blink'} onLogoTap={onLogoTap} />
-    <div className="radio">
-      <div className="faceplate">
-        <div className={`readout${readout === 'NO SIGNAL' ? '' : ' tuning'}`}>{readout}</div>
-        <Dial mode="static" take={CENTER} call={CENTER} t={null} ariaLabel="FM band" valueText={readout} />
-      </div>
+type RadioProps = {
+  /** Grid value the tuning knob points at. */
+  knob: number;
+  /** LOCKED ON shake after the signal bars fill. */
+  shake?: boolean;
+  children: ReactNode;
+};
+
+/** The walnut cabinet: cream faceplate, then tuning knob · speaker grille · volume knob. */
+const Radio = ({ knob, shake = false, children }: RadioProps) => (
+  <div className={`cabinet${shake ? ' shake' : ''}`} style={shake ? { animationDelay: `${SIGNAL_FILL_MS}ms` } : undefined}>
+    <div className="faceplate faceplate-stack">{children}</div>
+    <div className="cabinet-foot" aria-hidden="true">
+      <span className="knob">
+        <i style={{ transform: `rotate(${knobAngle(knob)}deg)` }} />
+      </span>
+      <span className="grille">
+        <i />
+        <i />
+        <i />
+        <i />
+      </span>
+      <span className="knob">
+        <i style={{ transform: 'rotate(40deg)' }} />
+      </span>
     </div>
-    {children}
   </div>
 );
+
+type ReadoutProps = { main: string; sub: string; tuning?: boolean; compact?: boolean };
+
+/** Ink readout window with amber digits (§6.3): `101.4 FM` / `leans DELICACY`. */
+const Readout = ({ main, sub, tuning = false, compact = false }: ReadoutProps) => (
+  <div className={`readout${compact ? ' compact' : ''}`} aria-live="polite">
+    <div className={`readout-main${tuning ? ' tuning' : ''}`}>{main}</div>
+    <div className="readout-sub">{sub || ' '}</div>
+  </div>
+);
+
+/** Loading / error frame: the radio skeleton with a status readout (§6.8). */
+const Shell = ({ readout, children, onLogoTap }: { readout: string; children?: ReactNode; onLogoTap: () => void }) => {
+  const off = readout === 'NO SIGNAL';
+  return (
+    <div className="hfm-app">
+      <TopBar title="" streak={0} lamp={off ? 'off' : 'blink'} onLogoTap={onLogoTap} />
+      <Radio knob={CENTER}>
+        <Readout main={readout} sub="" tuning={!off} />
+        <div className="dial-window">
+          <Dial mode="static" take={CENTER} call={CENTER} t={null} ariaLabel="FM band" valueText={readout} />
+        </div>
+      </Radio>
+      {children}
+    </div>
+  );
+};
 
 // ---------- app ----------
 
@@ -124,9 +177,11 @@ export const App = () => {
   const [view, setView] = useState<'play' | 'logbook'>('play');
   const [debug, setDebug] = useState(debugFromUrl);
   const [rules, setRules] = useState(false);
+  const [hatchSeen, setHatchSeen] = useState(() => readLocal(HATCH_SEEN_KEY) === '1');
   const [reduced] = useState(prefersReducedMotion);
   const now = useNow();
   const endRef = useRef<HTMLDivElement>(null);
+  const meterRef = useRef<HTMLDivElement>(null);
   const taps = useRef<number[]>([]);
 
   const applyInit = useCallback((res: ApiResult<InitResponse>): void => {
@@ -168,6 +223,18 @@ export const App = () => {
     };
   }, [applyInit]);
 
+  // Fresh reveal: bring the score meter into view just before it counts up,
+  // scrolling as little as possible so the dial stays on screen.
+  const freshReveal = game.phase === 'reveal' && game.fresh;
+  useEffect(() => {
+    if (!freshReveal) return;
+    const id = window.setTimeout(
+      () => meterRef.current?.scrollIntoView({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' }),
+      reduced ? 0 : SCORE_START_MS - 250
+    );
+    return () => window.clearTimeout(id);
+  }, [freshReveal, reduced]);
+
   const onLogoTap = () => {
     const t = Date.now();
     taps.current = [...taps.current.filter((x) => t - x < 700), t];
@@ -186,7 +253,7 @@ export const App = () => {
       </Shell>
     ) : (
       <Shell readout="NO SIGNAL" onLogoTap={onLogoTap}>
-        <p className="text-[var(--face)] font-bold text-center">Couldn't reach the station.</p>
+        <p className="on-wall">Couldn't reach the station.</p>
         <button
           type="button"
           className="btn"
@@ -207,9 +274,9 @@ export const App = () => {
     return (
       <div className="hfm-app">
         <TopBar title="" streak={0} lamp="off" onLogoTap={onLogoTap} />
-        <section className="card">
-          <p className="subject">Not a broadcast post</p>
-          <p className="question">Open the newest HIVEMIND FM post to tune in.</p>
+        <section className="card station">
+          <h1 className="subject">Not a broadcast post</h1>
+          <p className="prompt">Open the newest HIVEMIND FM post to tune in.</p>
         </section>
         {debugPanel}
       </div>
@@ -247,7 +314,7 @@ export const App = () => {
         fresh: !r.alreadyPlayed,
         rolledOver: wasOnAir && r.mode === 'replay',
       });
-      if (!r.alreadyPlayed && !reduced) window.setTimeout(() => setSwept(true), 60);
+      if (!r.alreadyPlayed && !reduced) window.setTimeout(() => setSwept(true), SWEEP_START_MS);
       void loadInit(); // refresh streak / stats tiles
       return;
     }
@@ -280,39 +347,51 @@ export const App = () => {
   const readoutMain = revealed ? `CROWD ${formatFm(play.t)} FM` : `${formatFm(shownValue)} FM`;
   const readoutLean = leanText(revealed ? play.t : shownValue, A, B);
   const readoutText = `${readoutMain} · ${readoutLean}`;
+  const showHint = phase === 'take' && !takeMoved && !loggedOut;
 
-  // ----- chips -----
-  const chips: { key: string; text: string; cls: string }[] = [];
-  if (phase === 'take') chips.push({ key: 's1', text: 'STEP 1 OF 2 · YOUR TAKE', cls: 'chip step' });
-  if (phase === 'call' || phase === 'submitting')
-    chips.push({ key: 's2', text: 'STEP 2 OF 2 · CROWD CALL', cls: 'chip step' });
+  // ----- step chip + prompt (§6.2, §6.3) -----
+  const step =
+    phase === 'take'
+      ? { key: 'take', text: 'STEP 1 OF 2 · YOUR TAKE', prompt: 'Where do YOU stand?' }
+      : phase === 'call' || phase === 'submitting'
+        ? { key: 'call', text: 'STEP 2 OF 2 · CROWD CALL', prompt: "Where will the CROWD's middle land?" }
+        : null;
+
+  // §6.6: on a revisit the station card says so (instead of the step prompt).
+  const revisitLine =
+    revealed && game.alreadyPlayed
+      ? play.mode === 'replay'
+        ? "You already played this one — here's the signal."
+        : play.status === 'final'
+          ? "You tuned in — here's the final signal."
+          : "You already tuned in today — here's the live signal."
+      : null;
+
+  // ----- chips above the radio (hints never cover the dial) -----
+  const chips: { key: string; text: string; cls: string; onTap?: () => void }[] = [];
   if (!revealed && closed && !loggedOut)
     chips.push({ key: 'rp', text: 'REPLAY — off air, not counted', cls: 'chip dark' });
-  if (revealed && game.alreadyPlayed)
-    chips.push({
-      key: 'ap',
-      text:
-        play.mode === 'replay'
-          ? "You already played this one — here's the signal."
-          : play.status === 'final'
-            ? "You tuned in — here's the final signal."
-            : "You already tuned in today — here's the live signal.",
-      cls: 'chip',
-    });
+  if (showHint) chips.push({ key: 'hint', text: 'Drag the needle', cls: 'chip amber' });
   if (revealed && game.rolledOver)
     chips.push({
       key: 'ro',
       text: 'The broadcast closed while you were tuning — this play is a REPLAY (not counted).',
-      cls: 'chip dark',
+      cls: 'chip dark note',
+    });
+  const firstNote = revealed ? firstListenerNote(play) : null;
+  if (firstNote) chips.push({ key: 'first', text: firstNote, cls: 'chip amber note' });
+  if (revealed && !hatchSeen && play.houseWeight > 0)
+    chips.push({
+      key: 'hatch',
+      text: 'Hatched bars = house estimate. They fade as more listeners tune in.',
+      cls: 'chip note',
+      onTap: () => {
+        writeLocal(HATCH_SEEN_KEY, '1');
+        setHatchSeen(true);
+      },
     });
 
-  const prompt =
-    phase === 'take'
-      ? 'Where do YOU stand?'
-      : phase === 'call' || phase === 'submitting'
-        ? "Where will the CROWD's middle land?"
-        : null;
-  const firstNote = revealed ? firstListenerNote(play) : null;
+  const lockedOn = revealed && animate && play.band === 'LOCKED ON';
 
   return (
     <div className="hfm-app">
@@ -323,49 +402,57 @@ export const App = () => {
         onLogoTap={onLogoTap}
         onRules={() => setRules((r) => !r)}
       />
-      {rules && <RulesCard onClose={() => setRules(false)} />}
+      {rules && <RulesSheet onClose={() => setRules(false)} />}
       {debugPanel}
 
       {view === 'logbook' ? (
         <Logbook onBack={() => setView('play')} />
       ) : (
         <>
+          <section className="card station">
+            {step && (
+              <span key={step.key} className={`chip step ${step.key}`}>
+                {step.text}
+              </span>
+            )}
+            {b.rerunOfDay !== null && <p className="kicker">RERUN of broadcast #{b.rerunOfDay}</p>}
+            <h1 className="subject">{b.subject}</h1>
+            {revealed ? (
+              revisitLine && <p className="prompt">{revisitLine}</p>
+            ) : (
+              <p className="prompt">{step ? step.prompt : b.question}</p>
+            )}
+          </section>
+
           {chips.length > 0 && (
             <div className="flex flex-wrap gap-2">
-              {chips.map((c) => (
-                <span key={c.key} className={c.cls}>
-                  {c.text}
-                </span>
-              ))}
+              {chips.map((c) =>
+                c.onTap ? (
+                  <button key={c.key} type="button" className={c.cls} onClick={c.onTap} aria-label={`${c.text} (tap to dismiss)`}>
+                    {c.text} ✕
+                  </button>
+                ) : (
+                  <span key={c.key} className={c.cls}>
+                    {c.text}
+                  </span>
+                )
+              )}
             </div>
           )}
 
-          <section className="card">
-            {b.rerunOfDay !== null && <p className="muted">RERUN of broadcast #{b.rerunOfDay}</p>}
-            <p className="subject">{b.subject}</p>
-            <p className="question">{prompt ?? b.question}</p>
-          </section>
-
-          <div className="radio">
-            <div className="faceplate">
+          <Radio knob={revealed ? play.call : shownValue} shake={lockedOn}>
+            {phase === 'submitting' ? (
+              <Readout main="TUNING…" sub="" tuning />
+            ) : (
+              <Readout main={readoutMain} sub={readoutLean} compact={revealed} />
+            )}
+            <div className="dial-window">
               {revealed && (
                 <>
-                  <p className="font-extrabold text-[11px] num text-center">{chartHeader(play)}</p>
+                  <p className="chart-head num">{chartHeader(play)}</p>
                   <SignalChart bins={play.hist} t={play.t} animate={animate} />
                 </>
               )}
-              <div
-                className={`readout${phase === 'submitting' ? ' tuning' : ''}${revealed ? ' compact' : ''}`}
-                aria-live="polite"
-              >
-                {phase === 'submitting' ? (
-                  'TUNING…'
-                ) : (
-                  <>
-                    {readoutMain} <small>· {readoutLean}</small>
-                  </>
-                )}
-              </div>
               <Dial
                 mode={dialMode}
                 take={dialTake}
@@ -373,33 +460,21 @@ export const App = () => {
                 t={revealed ? play.t : null}
                 sweep={swept}
                 pins={revealed ? play.pins : null}
+                hint={showHint}
                 onChange={onDial}
                 ariaLabel={phase === 'take' ? 'Your take on the FM band' : 'Your crowd call on the FM band'}
                 valueText={readoutText}
               />
-              <div className="poles">
-                <span className="pole a">◄ {b.poleA}</span>
-                <span className="pole b">{b.poleB} ►</span>
-              </div>
-              {revealed && (
-                <p className="muted mt-1 text-center">
-                  Solid bars = listeners · hatched = house estimate (fades as more listeners tune in)
-                </p>
-              )}
             </div>
-          </div>
-
-          {firstNote && <p className="chip">{firstNote}</p>}
-
-          {phase === 'take' && !takeMoved && !loggedOut && (
-            <p className="text-[var(--face)] text-sm font-bold text-center">
-              Drag the needle along the band (or use the arrow keys)
-            </p>
-          )}
+            <div className="poles">
+              <span className="pole a">◄ {b.poleA}</span>
+              <span className="pole b">{b.poleB} ►</span>
+            </div>
+          </Radio>
 
           {loggedOut && !revealed ? (
-            <section className="flex flex-col gap-2">
-              <p className="text-[var(--face)] text-sm text-center">Log in to tune in. One play per listener per day.</p>
+            <section className="flex flex-col gap-3">
+              <p className="on-wall">Log in to tune in. One play per listener per day.</p>
               <button type="button" className="btn primary" onClick={() => showLoginPrompt()}>
                 LOG IN TO TUNE IN
               </button>
@@ -418,11 +493,11 @@ export const App = () => {
               >
                 {phase === 'submitting' ? 'BROADCASTING…' : submitError ? 'RETRY BROADCAST' : 'BROADCAST MY CALL'}
               </button>
-              {submitError && <p className="err text-center">Didn't go through: {submitError}</p>}
+              {submitError && <p className="err on-wall">Didn't go through: {submitError}</p>}
               {phase === 'call' && (
                 <button
                   type="button"
-                  className="link-btn text-[var(--face)]"
+                  className="link-btn self-center text-[var(--face)]"
                   onClick={() => setGame((g) => ({ ...g, phase: 'take' }))}
                 >
                   ◄ change my take
@@ -439,10 +514,17 @@ export const App = () => {
                 poleB={b.poleB}
                 now={now}
                 animate={animate}
+                meterRef={meterRef}
                 onNext={() => endRef.current?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' })}
               />
               <div ref={endRef}>
-                <EndCard init={init} play={play} now={now} onLogbook={() => setView('logbook')} />
+                <EndCard
+                  init={init}
+                  play={play}
+                  now={now}
+                  animate={animate}
+                  onLogbook={() => setView('logbook')}
+                />
               </div>
             </>
           )}

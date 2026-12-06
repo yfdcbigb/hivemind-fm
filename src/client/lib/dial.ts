@@ -8,9 +8,9 @@
 import { BIN_COUNT, CENTER, GRID_MAX, clampGrid } from '../../shared/scoring.ts';
 
 /** SVG viewBox width shared by the dial and the signal chart (so bins line up). */
-export const DIAL_W = 360;
+export const DIAL_W = 300;
 /** Horizontal padding so the needle stays visible at 88.0 and 108.0. */
-export const DIAL_PAD = 24;
+export const DIAL_PAD = 18;
 /** Usable band width in SVG units. */
 export const BAND_W = DIAL_W - 2 * DIAL_PAD;
 
@@ -81,3 +81,6 @@ export const BIN_W = BAND_W / BIN_COUNT;
 
 /** Left SVG x of histogram bin i (bin i covers grid 10i..10i+9). */
 export const binX = (i: number): number => DIAL_PAD + i * BIN_W;
+
+/** Tuning-knob rotation in degrees for a grid position: −135° at 88.0, +135° at 108.0. */
+export const knobAngle = (p: number): number => -135 + (clampGrid(p) / GRID_MAX) * 270;
