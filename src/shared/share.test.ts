@@ -49,10 +49,11 @@ describe('share text (§6.5)', () => {
       shareText(s),
       [
         '📻 HIVEMIND FM #3 · Pineapple on pizza',
-        'My take: 101.4 FM (leans Delicacy)',
-        'Crowd call: >!101.0 FM → 76 pts (LIVE)!<',
+        'My opinion: 101.4 (leans Delicacy)',
+        'My guess for the crowd: >!101.0 → 76 pts, Close (so far)!<',
         '▮▮▮▮▯ · 🔥 4-day streak',
         `"Pineapple is just ham's sidekick, let it work."`,
+        'Can you read the room? Play in the post above.',
       ].join('\n\n')
     );
   });
@@ -60,13 +61,15 @@ describe('share text (§6.5)', () => {
   test('no why, no streak → shorter text', () => {
     const t = shareText({ ...s, why: '', streak: 0 });
     assert.ok(!t.includes('"'));
+    assert.ok(shareText({ ...s, statusLabel: 'FINAL' }).includes('(final)!<'));
+    assert.ok(shareText({ ...s, statusLabel: 'REPLAY' }).includes('(practice, not scored)!<'));
     assert.ok(!t.includes('🔥'));
   });
 
   test('app fallback has structured text only', () => {
     assert.equal(
       appShareText('abc', s),
-      'u/abc tuned in: take 101.4 FM (leans Delicacy) · >!76 pts!< · 🔥4'
+      'u/abc played: opinion 101.4 (leans Delicacy) · guess for the crowd >!76 pts!< · 🔥4'
     );
     assert.ok(!appShareText('abc', s).includes('sidekick'));
   });

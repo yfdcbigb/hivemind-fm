@@ -1,7 +1,7 @@
 import { navigateTo } from '@devvit/web/client';
 import { useState } from 'react';
 import type { InitResponse, PlayResult, ShareResponse, SubscribeResponse } from '../../shared/api';
-import { formatFm } from '../../shared/scoring';
+import { whyPlaceholder } from '../../shared/copy';
 import { WHY_MAX, sanitizeWhy, shareText } from '../../shared/share';
 import { apiPost } from '../api';
 import { toast } from '../toast';
@@ -17,6 +17,21 @@ type ShareState =
   | { kind: 'error'; message: string; copied: boolean | null };
 
 type JoinState = 'idle' | 'joining' | 'joined' | 'visit';
+
+/** Reply preview: Reddit `>!spoiler!<` segments are shown as a spoiler block, not raw markup. */
+const Preview = ({ text, label }: { text: string; label?: string }) => (
+  <div className="preview" aria-label={label}>
+    {text.split(/(>!.*?!<)/s).map((part, i) =>
+      part.startsWith('>!') && part.endsWith('!<') ? (
+        <span key={i} className="spoiler" title="Hidden as a spoiler on Reddit">
+          {part.slice(2, -2)}
+        </span>
+      ) : (
+        part
+      )
+    )}
+  </div>
+);
 
 /**
  * JOIN r/<current subreddit> (§6.5): subscribes as the user through
@@ -39,7 +54,7 @@ const JoinButton = ({ init }: { init: InitResponse }) => {
       return;
     }
     setState('visit');
-    toast(`Couldn't join from here — tap VISIT r/${name}`);
+    toast(`Couldn't join from here. Tap VISIT r/${name}`);
   };
 
   if (state === 'joined') {
@@ -81,7 +96,7 @@ const copy = async (text: string): Promise<boolean> => {
   }
 };
 
-/** End card (design §6.5): score, streak, stats, share to the thread, countdown. */
+/** End card (design §6.5): score, streak, stats, post to the comments, countdown. */
 export const EndCard = ({ init, play, now, animate, onLogbook }: EndCardProps) => {
   const [why, setWhy] = useState('');
   const [share, setShare] = useState<ShareState>(
@@ -113,7 +128,7 @@ export const EndCard = ({ init, play, now, animate, onLogbook }: EndCardProps) =
     const res = await apiPost<ShareResponse>('/api/share', { why: clean.why });
     if (res.ok) {
       setShare({ kind: 'done', res: res.data });
-      toast(res.data.mode === 'user' ? 'Posted to the thread' : 'Posted by HIVEMIND FM for you');
+      toast(res.data.mode === 'user' ? 'Posted to the comments' : 'Posted for you by HIVEMIND FM');
       return;
     }
     if (res.status === 409) {
@@ -127,7 +142,7 @@ export const EndCard = ({ init, play, now, animate, onLogbook }: EndCardProps) =
     // Both USER and APP replies failed (502), no pinned thread (503), or network:
     // last resort = copy the text so the player can paste it (design §7.3 step 5).
     const copied = await copy(preview);
-    if (copied) toast('Copied — paste it in the thread');
+    if (copied) toast('Copied. Paste it in the comments');
     setShare({ kind: 'error', message: res.message, copied });
   };
 
@@ -139,13 +154,13 @@ export const EndCard = ({ init, play, now, animate, onLogbook }: EndCardProps) =
     <section className="card flex flex-col gap-3">
       <div className="end-head num">
         <span>
-          BROADCAST #{play.day} · {play.points} {label}
+          #{play.day} · {play.points} PTS{label === 'LIVE' ? ' SO FAR' : label === 'REPLAY' ? ' · PRACTICE' : ' · FINAL'}
         </span>
         <SignalBars bars={play.bars} />
       </div>
 
       <div className="lamp-row num">
-        <span className="kicker">ON AIR</span>
+        <span className="kicker">STREAK</span>
         <span className="lamps" role="img" aria-label={`Streak ${play.streak}`}>
           {lit.map((on, i) => (
             <span
@@ -156,7 +171,7 @@ export const EndCard = ({ init, play, now, animate, onLogbook }: EndCardProps) =
           ))}
         </span>
         <span>
-          streak {play.streak}
+          {play.streak} {play.streak === 1 ? 'day' : 'days'}
           {user ? ` · best ${user.maxStreak}` : ''}
         </span>
       </div>
@@ -186,13 +201,13 @@ export const EndCard = ({ init, play, now, animate, onLogbook }: EndCardProps) =
         <div className="flex flex-col gap-2">
           <p className="font-extrabold">
             {share.res.mode === 'user'
-              ? 'Posted to the thread ✓'
-              : 'Posted by HIVEMIND FM for you — add your why as a reply!'}
+              ? 'Posted to the comments ✓'
+              : 'Posted for you by HIVEMIND FM. Reply to it to add your why!'}
           </p>
-          <div className="preview">{share.res.text}</div>
-          {share.res.userError && <p className="muted">Reply as you failed: {share.res.userError}</p>}
+          <Preview text={share.res.text} />
+          {share.res.userError && <p className="muted">Posting as you didn't work: {share.res.userError}</p>}
           <button type="button" className="btn small" onClick={() => navigateTo(absoluteUrl(share.res.permalink))}>
-            VIEW THREAD
+            SEE THE COMMENTS
           </button>
         </div>
       ) : share.kind === 'already' ? (
@@ -201,34 +216,33 @@ export const EndCard = ({ init, play, now, animate, onLogbook }: EndCardProps) =
         </button>
       ) : (
         <div className="flex flex-col gap-2">
+          <p className="font-extrabold">Post your result to the comments and argue your case.</p>
           <label className="kicker" htmlFor="why">
-            Why {formatFm(play.take)}?
+            Optional: why? <span className="muted">(one line)</span>
           </label>
           <input
             id="why"
             className="why-input"
             maxLength={WHY_MAX}
             value={why}
-            placeholder="One line on why you tuned there"
+            placeholder={b ? whyPlaceholder(play.take, b.poleA, b.poleB) : 'Optional'}
             onChange={(e) => setWhy(e.target.value)}
             disabled={share.kind === 'posting'}
           />
           {!clean.ok && <p className="err">{clean.error}</p>}
-          <div className="preview" aria-label="Reply preview">
-            {preview}
-          </div>
+          <Preview text={preview} label="Reply preview (the score is hidden as a spoiler)" />
           <button
             type="button"
             className="btn primary"
             disabled={!clean.ok || share.kind === 'posting' || !b}
             onClick={() => void post()}
           >
-            {share.kind === 'posting' ? 'POSTING…' : 'POST TO THE THREAD'}
+            {share.kind === 'posting' ? 'POSTING…' : 'POST MY RESULT'}
           </button>
           {share.kind === 'error' && (
             <div className="flex flex-col gap-1">
               <p className="err">Didn't post: {share.message}</p>
-              {share.copied === true && <p className="muted">Your reply is copied — paste it in the thread.</p>}
+              {share.copied === true && <p className="muted">Your reply is copied. Paste it in the comments.</p>}
               {share.copied !== null && (
                 <button type="button" className="btn small" onClick={() => navigateTo(postUrl(init.postId))}>
                   OPEN THE POST
@@ -242,9 +256,9 @@ export const EndCard = ({ init, play, now, animate, onLogbook }: EndCardProps) =
       <JoinButton init={init} />
 
       <div className="flex items-center justify-between gap-3 border-t-2 border-dashed border-[var(--ink)] pt-3">
-        <span className="kicker num">NEXT BROADCAST IN {nextBroadcastIn(init.currentDay, now)}</span>
+        <span className="kicker num">NEXT QUESTION IN {nextBroadcastIn(init.currentDay, now)}</span>
         <button type="button" className="btn small w-auto shrink-0" onClick={onLogbook}>
-          LOGBOOK
+          PAST DAYS
         </button>
       </div>
     </section>

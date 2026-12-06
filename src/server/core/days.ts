@@ -37,7 +37,7 @@ export const errorText = (e: unknown): string =>
 
 /** `leans RUDE` / `dead centre`, with the pole upper-cased (pinned/final text). */
 const leanUpper = (t: number, b: Broadcast): string => {
-  if (Math.abs(t - 100) <= 4) return 'dead centre';
+  if (Math.abs(t - 100) <= 4) return 'right in the middle';
   return `leans ${(t < 100 ? b.poleA : b.poleB).toUpperCase()}`;
 };
 
@@ -113,22 +113,23 @@ export const topTuners = async (
 
 export const pinnedText = (day: number, yesterday: DaySummary | null): string => {
   const lines = [
-    `📻 BROADCAST #${day} thread. Post your tuning as a reply here (the game's share button does it for you).`,
+    `📻 BROADCAST #${day}: can you read the room? Guess where everyone else lands on today's question (your own opinion doesn't score).`,
+    `Post your result as a reply to this comment and argue your case. The game's "Post my result" button does it for you.`,
   ];
   if (yesterday) {
     const top = yesterday.topTuner
-      ? ` Top tuner: u/${yesterday.topTuner.name} (${yesterday.topTuner.points}).`
+      ? ` Best guess: u/${yesterday.topTuner.name} (${yesterday.topTuner.points} pts).`
       : '';
     lines.push(
-      `Yesterday #${yesterday.day} "${yesterday.subject}": crowd locked at ${formatFm(yesterday.t)} FM (${yesterday.leanText}), ${yesterday.n} listeners.${top}`
+      `Yesterday #${yesterday.day} "${yesterday.subject}": the crowd landed at ${formatFm(yesterday.t)} (${yesterday.leanText}), ${yesterday.n} ${yesterday.n === 1 ? 'player' : 'players'}.${top}`
     );
   }
   return lines.join('\n\n');
 };
 
 export const finalText = (s: DaySummary): string =>
-  `🔒 FINAL: crowd locked at ${formatFm(s.t)} FM (${s.leanText}), ${s.n} listeners` +
-  (s.topTuner ? `, top tuner u/${s.topTuner.name} (${s.topTuner.points}).` : '.');
+  `🔒 FINAL: the crowd landed at ${formatFm(s.t)} (${s.leanText}), ${s.n} ${s.n === 1 ? 'player' : 'players'}` +
+  (s.topTuner ? `. Best guess: u/${s.topTuner.name} (${s.topTuner.points} pts).` : '.');
 
 const summarizeClosed = async (
   redis: RedisLike,

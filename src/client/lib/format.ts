@@ -10,24 +10,22 @@ import type {
 } from '../../shared/api.ts';
 import { broadcastHeader, closesAtMs, formatCountdown } from '../../shared/day.ts';
 import type { HistBin } from '../../shared/scoring.ts';
-import {
-  PERCENTILE_MIN_N,
-  band,
-  formatFm,
-  formula,
-  furtherThan,
-  leanOf,
-  leanText,
-} from '../../shared/scoring.ts';
+import { TINY_CROWD_N, leanPlain } from '../../shared/copy.ts';
+import { formatFm, formula, furtherThan, leanOf } from '../../shared/scoring.ts';
 
 /** `1 listener` / `3 listeners` */
 export const plural = (n: number, word: string): string =>
   `${n} ${word}${n === 1 ? '' : 's'}`;
 
-/** `OFF BY 1.2 MHz → 100 − 20 × 1.2 = 76 · SOME STATIC` (§2 step 4, §6.4). */
+/**
+ * The score formula filled in, shown small under the lead sentence (M2-C):
+ * `Score = 100 − 20 × 1.2 MHz off = 76`.
+ */
 export const formulaLine = (call: number, t: number): string => {
   const f = formula(call, t);
-  return `OFF BY ${f.offText} MHz → ${f.text} · ${band(f.points)}`;
+  return f.raw >= 0
+    ? `Score = 100 − 20 × ${f.offText} MHz off = ${f.points}`
+    : `Score = 100 − 20 × ${f.offText} MHz off, below zero, so 0`;
 };
 
 export type StatusLabel = 'LIVE' | 'FINAL' | 'REPLAY';
@@ -42,57 +40,44 @@ export const statusNotes = (
 ): string[] => {
   if (play.mode === 'replay') {
     return [
-      'REPLAY — not counted',
-      `Scored against the crowd's final signal, ${formatFm(play.t)} FM.`,
+      'PRACTICE · not scored',
+      `Compared with the crowd's final answer, ${formatFm(play.t)}.`,
     ];
   }
   if (play.status === 'final') {
-    const lines = [`FINAL · the crowd locked at ${formatFm(play.t)} FM`];
+    const lines = [`FINAL · the crowd landed at ${formatFm(play.t)}`];
     if (play.submitPoints !== play.points) {
-      lines.push(`You had ${play.submitPoints} LIVE when you tuned in.`);
+      lines.push(`You had ${play.submitPoints} when you played.`);
     }
     return lines;
   }
-  const lines = [`LIVE · locks at 00:00 UTC (in ${formatCountdown(play.closesAt - nowMs)})`];
+  const lines = [`LIVE · final result at 00:00 UTC (in ${formatCountdown(play.closesAt - nowMs)})`];
   lines.push(
     play.submitPoints !== play.points
-      ? `You had ${play.submitPoints} when you tuned in; the crowd has moved since.`
-      : 'Your score follows the crowd until it locks.'
+      ? `You had ${play.submitPoints} when you played; the crowd has moved since.`
+      : 'Your score moves with the crowd until then.'
   );
   return lines;
 };
 
-/** `Your take leans DELICACY — further than 64% of listeners` (§3.5). */
-export const takeLine = (
-  play: Pick<PlayResult, 'take' | 'percentile' | 'n' | 'mode'>,
+/**
+ * `You lean Delicacy harder than 64% of players.` (§3.5). Null while the
+ * percentile is hidden (tiny crowd) or when your opinion is right in the middle.
+ */
+export const percentileLine = (
+  play: Pick<PlayResult, 'take' | 'percentile'>,
   poleA: string,
   poleB: string
-): string => {
-  if (play.percentile === null) {
-    return play.mode === 'onair' && play.n < PERCENTILE_MIN_N
-      ? `You're listener #${play.n}. Percentiles unlock at ${PERCENTILE_MIN_N}.`
-      : `Percentiles unlock at ${PERCENTILE_MIN_N} listeners.`;
-  }
+): string | null => {
   const further = furtherThan(play.percentile, play.take);
-  if (further === null || leanOf(play.take) === 'centre') {
-    return `Your take: ${formatFm(play.take)} FM, dead centre.`;
-  }
-  const lean = leanText(play.take, poleA.toUpperCase(), poleB.toUpperCase());
-  return `Your take ${lean} — further than ${Math.round(further * 100)}% of listeners`;
+  if (further === null || leanOf(play.take) === 'centre') return null;
+  const pole = leanOf(play.take) === 'A' ? poleA : poleB;
+  return `You lean ${pole} harder than ${Math.round(further * 100)}% of players.`;
 };
 
-/** `CROWD SIGNAL · 214 listeners + house estimate 4%` (§6.4). */
-export const chartHeader = (play: Pick<PlayResult, 'n' | 'houseWeight'>): string => {
-  const house = Math.round(play.houseWeight * 100);
-  const prefix = play.n <= 4 ? 'SMALL CROWD' : 'CROWD SIGNAL';
-  return `${prefix} · ${plural(play.n, 'listener')} + house estimate ${house}%`;
-};
-
-/** Shown when you are the only real listener so far. */
-export const firstListenerNote = (play: Pick<PlayResult, 'n' | 'mode'>): string | null =>
-  play.mode === 'onair' && play.n === 1
-    ? "You're the first listener! For now the crowd = house estimate + you."
-    : null;
+/** `EVERYONE'S OPINIONS · 214 players · CROWD = the middle` above the histogram (§6.4, M2-C). */
+export const chartHeader = (play: Pick<PlayResult, 'n'>): string =>
+  `EVERYONE'S OPINIONS · ${plural(play.n, 'player')}${play.n < TINY_CROWD_N ? ' so far' : ''} · CROWD = the middle`;
 
 export type BarHeights = { real: number; house: number };
 
@@ -107,20 +92,19 @@ export const chartHeights = (bins: readonly HistBin[], maxPx: number): BarHeight
   }));
 };
 
-/** `Yesterday #2 Reclining seat → 99.4 FM (leans RUDE) · you 81 final` (§6.1). */
+/** `Yesterday: Reclining seat → the crowd landed at 99.4 (leans Rude) · you scored 81` (§6.1). */
 export const yesterdayLine = (y: YesterdaySummary | null): string | null => {
   if (!y) return null;
-  const head = `Yesterday #${y.day} ${y.subject}`;
-  if (y.tFinal === null) return `${head} · ${plural(y.n, 'listener')} · still locking`;
-  const lean = leanText(y.tFinal, y.poleA.toUpperCase(), y.poleB.toUpperCase());
-  const you = y.yourFinal !== null ? ` · you ${y.yourFinal} final` : '';
-  return `${head} → ${formatFm(y.tFinal)} FM (${lean})${you}`;
+  const head = `Yesterday: ${y.subject}`;
+  if (y.tFinal === null) return `${head} · ${plural(y.n, 'player')} · result coming soon`;
+  const you = y.yourFinal !== null ? ` · you scored ${y.yourFinal}` : '';
+  return `${head} → the crowd landed at ${formatFm(y.tFinal)} (${leanPlain(y.tFinal, y.poleA, y.poleB)})${you}`;
 };
 
 /** Streak line for the splash; null if the player has never played. */
 export const streakLine = (user: UserSummary | null): string | null => {
   if (!user || user.played === 0) return null;
-  if (user.streakLost) return 'Streak lost — tune in today to restart';
+  if (user.streakLost) return 'Streak lost. Play today to start a new one';
   const best = user.best === null ? '' : ` · Best ${user.best}`;
   return `Streak ${user.streak}${best}`;
 };
@@ -174,7 +158,7 @@ export const splashView = (init: InitResponse, nowMs: number): SplashView => {
       subject: 'Not a broadcast post',
       poleA: 'A',
       poleB: 'B',
-      meta: 'Open the newest HIVEMIND FM post to tune in.',
+      meta: 'Open the newest HIVEMIND FM post to play.',
       button: { label: 'OPEN', action: 'expand' },
       played: null,
       streak: null,
@@ -184,24 +168,24 @@ export const splashView = (init: InitResponse, nowMs: number): SplashView => {
   }
   const play = init.play;
   const closed = init.status === 'closed' || init.mode === 'replay';
-  const listeners = plural(init.listeners, 'listener');
+  const players = plural(init.listeners, 'player');
   let meta: string;
   if (closed) {
-    const final = play && play.status === 'final' ? `final ${formatFm(play.t)} FM · ` : '';
-    meta = `OFF AIR · ${final}${listeners}`;
+    const final = play && play.status === 'final' ? `crowd landed at ${formatFm(play.t)} · ` : '';
+    meta = `OFF AIR · ${final}${players}`;
   } else {
     const left = init.closesAt === null ? '' : ` · closes in ${formatCountdown(init.closesAt - nowMs)}`;
-    meta = `${listeners}${left}`;
+    meta = `${players} so far${left}`;
   }
 
   let button: SplashButton;
-  if (init.mode === 'loggedOut') button = { label: 'LOG IN TO TUNE IN', action: 'login' };
-  else if (play) button = { label: 'SEE THE SIGNAL', action: 'expand' };
-  else if (closed) button = { label: 'REPLAY (not counted)', action: 'expand' };
-  else button = { label: 'TUNE IN', action: 'expand' };
+  if (init.mode === 'loggedOut') button = { label: 'LOG IN TO PLAY', action: 'login' };
+  else if (play) button = { label: 'SEE MY RESULT', action: 'expand' };
+  else if (closed) button = { label: 'PRACTICE (NOT SCORED)', action: 'expand' };
+  else button = { label: 'PLAY', action: 'expand' };
 
   const played = play
-    ? `You: ${play.points} ${statusLabel(play)} · crowd ${play.status === 'final' ? 'final' : 'now'} ${formatFm(play.t)} FM`
+    ? `You scored ${play.points}${statusLabel(play) === 'LIVE' ? ' so far' : statusLabel(play) === 'REPLAY' ? ' (practice)' : ''} · crowd ${play.status === 'final' ? 'landed at' : 'now at'} ${formatFm(play.t)}`
     : null;
 
   return {
@@ -226,32 +210,32 @@ export type LogbookRowView = {
   crowd: string;
   you: string;
   listeners: string;
-  /** `your take 101.4` / `your call 101.0`, or null if you didn't play that day. */
+  /** `you 101.4` / `your guess 101.0`, or null if you didn't play that day. */
   takeCall: { take: string; call: string } | null;
 };
 
 export const logbookRow = (e: LogbookEntry): LogbookRowView => {
   const crowd =
     e.tFinal === null
-      ? 'crowd still tuning'
-      : `crowd ${formatFm(e.tFinal)} FM (${leanText(e.tFinal, e.poleA.toUpperCase(), e.poleB.toUpperCase())})`;
+      ? 'crowd still deciding'
+      : `crowd ${formatFm(e.tFinal)} (${leanPlain(e.tFinal, e.poleA, e.poleB)})`;
   const you =
     e.yourFinal !== null
-      ? `you ${e.yourFinal}`
+      ? `you scored ${e.yourFinal}`
       : e.yourLive !== null
-        ? `you ${e.yourLive} LIVE`
+        ? `you scored ${e.yourLive} so far`
         : e.yourReplay
-          ? 'replayed (not counted)'
+          ? 'practice (not scored)'
           : 'not played';
   const takeCall =
     e.yourTake !== null && e.yourCall !== null
-      ? { take: `your take ${formatFm(e.yourTake)}`, call: `your call ${formatFm(e.yourCall)}` }
+      ? { take: `you ${formatFm(e.yourTake)}`, call: `your guess ${formatFm(e.yourCall)}` }
       : null;
   return {
     title: `#${e.day} ${e.subject}`,
     crowd,
     you,
-    listeners: plural(e.n, 'listener'),
+    listeners: plural(e.n, 'player'),
     takeCall,
   };
 };

@@ -28,15 +28,15 @@ const setLine = (id: string, text: string | null): void => {
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 /** One needle on the static splash dial: ink outline + coloured line. */
-const mark = (p: number, kind: '' | 'take' | 'crowd', top: number, sway = false): SVGElement[] =>
+const mark = (p: number, kind: '' | 'take' | 'crowd', top: number): SVGElement[] =>
   ['mark-outline', `mark ${kind}`].map((cls) => {
     const line = document.createElementNS(SVG_NS, 'line');
     const x = String(xOf(p));
-    line.setAttribute('class', `${cls}${sway ? ' sway' : ''}`);
+    line.setAttribute('class', cls);
     line.setAttribute('x1', x);
     line.setAttribute('x2', x);
     line.setAttribute('y1', String(top));
-    line.setAttribute('y2', '41');
+    line.setAttribute('y2', '52');
     return line;
   });
 
@@ -91,11 +91,11 @@ const render = (): void => {
 
   const marks = el('marks');
   if (marks) {
+    // Played: your real markers replace the demo. Otherwise the demo keeps looping.
     const m = view.markers;
+    el('dial')?.classList.toggle('demo', !m);
     marks.replaceChildren(
-      ...(m
-        ? [...mark(m.t, 'crowd', 3), ...mark(m.take, 'take', 14), ...mark(m.call, '', 8)]
-        : mark(100, '', 3, true))
+      ...(m ? [...mark(m.t, 'crowd', 3), ...mark(m.take, 'take', 18), ...mark(m.call, '', 10)] : [])
     );
     setKnob(m ? m.call : 100);
   }

@@ -4,6 +4,7 @@ import { context, showLoginPrompt } from '@devvit/web/client';
 import { type ReactNode, StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { InitResponse, PlayResult } from '../shared/api';
+import { contrastLine, houseNote, revealSentence, tinyCrowdNote } from '../shared/copy';
 import { CENTER, formatFm, leanText } from '../shared/scoring';
 import { type ApiResult, apiGet, apiPost } from './api';
 import * as audio from './audio';
@@ -23,10 +24,10 @@ import {
   SWEEP_START_MS,
   TUNING_MS,
 } from './game/timing';
-import { knobAngle } from './lib/dial';
-import { chartHeader, firstListenerNote } from './lib/format';
+import { guessStart, knobAngle } from './lib/dial';
+import { chartHeader } from './lib/format';
 import { HANDOFF_KEY, decodeHandoff } from './lib/handoff';
-import { HINT_TEXT, type HintStep, ONBOARDED_KEY, isFirstPlay, showStepHint } from './lib/onboarding';
+import { type HintStep, isFirstPlay, showHand } from './lib/onboarding';
 import { HAPTICS, HAPTIC_GAP_MS, TICK_GAP_MS, createThrottle, dragFeedback, revealCues } from './lib/sound';
 import { prefersReducedMotion, readLocal, readSession, writeLocal } from './storage';
 import { toast } from './toast';
@@ -64,12 +65,6 @@ const debugFromUrl = (): boolean => {
   } catch {
     return false;
   }
-};
-
-/** Marks the first-play tutorial as done: localStorage now, user hash on the server. */
-const markOnboarded = (): void => {
-  writeLocal(ONBOARDED_KEY, '1');
-  void apiPost('/api/onboarded');
 };
 
 const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
@@ -136,15 +131,14 @@ const TopBar = ({ title, subtitle, streak, lamp, onLogoTap, onRules, muted, onTo
   </header>
 );
 
-/** 4-line rules card as a sheet from the bottom (§6.2); never covers the dial when closed. */
+/** 3-line rules card as a sheet from the bottom (§6.2, M2-C); never covers the dial when closed. */
 const RulesSheet = ({ onClose }: { onClose: () => void }) => (
   <section className="sheet" role="dialog" aria-label="How to play">
     <p className="kicker mb-2">HOW TO PLAY</p>
     <ol>
-      <li>Tune to your honest take.</li>
-      <li>Guess where the crowd's middle (median) lands.</li>
-      <li>Score = 100 − 20 × MHz off.</li>
-      <li>Live until 00:00 UTC, then it locks. One play a day.</li>
+      <li>Say what YOU think. Your opinion doesn't score.</li>
+      <li>Guess where EVERYONE ELSE lands: the middle of all opinions.</li>
+      <li>The closer your guess, the more points (100 max). One play a day.</li>
     </ol>
     <button type="button" className="btn small mt-3" onClick={onClose}>
       GOT IT
@@ -221,10 +215,7 @@ export const App = () => {
   const [call, setCall] = useState(CENTER);
   const [callMoved, setCallMoved] = useState(false);
   /** First-play tutorial (§6.2); decided once, when the first init arrives. */
-  const [tutorial, setTutorial] = useState<boolean | null>(() =>
-    boot ? isFirstPlay(boot, readLocal(ONBOARDED_KEY)) : null
-  );
-  const [hintDismissed, setHintDismissed] = useState({ take: false, call: false });
+  const [tutorial, setTutorial] = useState<boolean | null>(() => (boot ? isFirstPlay(boot) : null));
   const [muted, setMutedState] = useState(audio.isMuted);
   const tickOk = useRef(createThrottle(TICK_GAP_MS));
   const buzzOk = useRef(createThrottle(HAPTIC_GAP_MS));
@@ -247,7 +238,7 @@ export const App = () => {
     const data = res.data;
     setLoadError(null);
     setInit(data);
-    setTutorial((t) => t ?? isFirstPlay(data, readLocal(ONBOARDED_KEY)));
+    setTutorial((t) => t ?? isFirstPlay(data));
     const played = data.play;
     if (played) {
       // Already played (or played elsewhere meanwhile): go straight to the reveal.
@@ -317,11 +308,6 @@ export const App = () => {
     return () => ids.forEach((id) => window.clearTimeout(id));
   }, [revealPlay, reduced]);
 
-  // The first reveal completes the tutorial (the server set `onboarded` on submit).
-  useEffect(() => {
-    if (freshReveal && tutorial) writeLocal(ONBOARDED_KEY, '1');
-  }, [freshReveal, tutorial]);
-
   // The static bed only plays while dragging in phase 2.
   const phaseNow = game.phase;
   useEffect(() => {
@@ -376,7 +362,7 @@ export const App = () => {
         <TopBar title="" streak={0} lamp="off" onLogoTap={onLogoTap} />
         <section className="card station">
           <h1 className="subject">Not a broadcast post</h1>
-          <p className="prompt">Open the newest HIVEMIND FM post to tune in.</p>
+          <p className="prompt">Open the newest HIVEMIND FM post to play.</p>
         </section>
         {debugPanel}
       </div>
@@ -393,7 +379,8 @@ export const App = () => {
   const lockTake = () => {
     audio.play('lockTake');
     audio.buzz(HAPTICS.lockTake);
-    setCall(take);
+    // M2-C: the red needle never starts on the blue YOU pin (unless already placed).
+    if (!callMoved) setCall(guessStart(take));
     setSubmitError(null);
     setGame((g) => ({ ...g, phase: 'call' }));
   };
@@ -423,7 +410,7 @@ export const App = () => {
     setGame((g) => ({ ...g, phase: 'call' }));
     if (res.loggedOut) {
       setInit({ ...init, mode: 'loggedOut' });
-      toast('Log in to tune in');
+      toast('Log in to play');
       return;
     }
     setSubmitError(res.message);
@@ -457,60 +444,57 @@ export const App = () => {
   const readoutMain = revealed ? `CROWD ${formatFm(play.t)} FM` : `${formatFm(shownValue)} FM`;
   const readoutLean = leanText(revealed ? play.t : shownValue, A, B);
   const readoutText = `${readoutMain} · ${readoutLean}`;
-  // ----- first-play hints (§6.2): hand + dismissible chip until the first drag -----
+  // ----- first-play hints (§6.2, M2-C): hand on the needle + wiggle until the first drag.
+  // The step subline carries the words (no extra chip, so the lock button stays above the fold).
   const hintStep: HintStep = phase === 'take' ? 'take' : phase === 'call' ? 'call' : 'other';
-  const showHint =
-    !loggedOut &&
-    hintStep !== 'other' &&
-    showStepHint({
-      tutorial: tutorial === true,
-      step: hintStep,
-      moved: hintStep === 'take' ? takeMoved : callMoved,
-      dismissed: hintDismissed[hintStep],
-    });
-  const dismissHint = (s: 'take' | 'call') => {
-    setHintDismissed((d) => ({ ...d, [s]: true }));
-    markOnboarded();
-  };
+  const stepMoved = hintStep === 'take' ? takeMoved : callMoved;
+  const hand = !loggedOut && showHand({ tutorial: tutorial === true, step: hintStep, moved: stepMoved });
 
-  // ----- step chip + prompt (§6.2, §6.3) -----
+  // ----- step chip + question (§6.2, §6.3, M2-C plain English) -----
   const step =
     phase === 'take'
-      ? { key: 'take', text: 'STEP 1 OF 2 · YOUR TAKE', prompt: 'Where do YOU stand?' }
+      ? {
+          key: 'take',
+          text: 'STEP 1 OF 2',
+          prompt: 'What do YOU think?',
+          sub: "Drag the blue needle to your honest opinion. This part doesn't score.",
+        }
       : phase === 'call' || phase === 'submitting'
-        ? { key: 'call', text: 'STEP 2 OF 2 · CROWD CALL', prompt: "Where will the CROWD's middle land?" }
+        ? {
+            key: 'call',
+            text: 'STEP 2 OF 2',
+            prompt: 'Where will EVERYONE ELSE land?',
+            sub: "Blue pin = you. Drag the red needle to the middle of everyone's opinions. This is what scores.",
+          }
         : null;
 
-  // §6.6: on a revisit the station card says so (instead of the step prompt).
+  // §6.6: on a revisit the station card says so (above the lead sentence).
   const revisitLine =
     revealed && game.alreadyPlayed
       ? play.mode === 'replay'
-        ? "You already played this one — here's the signal."
+        ? 'You already played this one. Here are the results.'
         : play.status === 'final'
-          ? "You tuned in — here's the final signal."
-          : "You already tuned in today — here's the live signal."
+          ? 'You played this one. Here is the final result.'
+          : 'You already played today. Here is the crowd right now.'
       : null;
 
   // ----- chips above the radio (hints never cover the dial) -----
   const chips: { key: string; text: string; cls: string; onTap?: () => void }[] = [];
   if (!revealed && closed && !loggedOut)
-    chips.push({ key: 'rp', text: 'REPLAY — off air, not counted', cls: 'chip dark' });
-  if (showHint) {
-    const s = hintStep;
-    chips.push({ key: `hint-${s}`, text: HINT_TEXT[s], cls: 'chip amber note', onTap: () => dismissHint(s) });
-  }
+    chips.push({ key: 'rp', text: "PRACTICE: this day is over, so it won't score", cls: 'chip dark' });
   if (revealed && game.rolledOver)
     chips.push({
       key: 'ro',
-      text: 'The broadcast closed while you were tuning — this play is a REPLAY (not counted).',
+      text: 'The day ended while you were playing, so this one is practice (not scored).',
       cls: 'chip dark note',
     });
-  const firstNote = revealed ? firstListenerNote(play) : null;
-  if (firstNote) chips.push({ key: 'first', text: firstNote, cls: 'chip amber note' });
-  if (revealed && !hatchSeen && play.houseWeight > 0)
+  const tiny = revealed && play.mode === 'onair' ? tinyCrowdNote(play.n, play.status === 'live') : null;
+  if (tiny) chips.push({ key: 'tiny', text: tiny, cls: 'chip amber note' });
+  const house = revealed ? houseNote(play.houseWeight) : null;
+  if (house && !hatchSeen)
     chips.push({
       key: 'hatch',
-      text: 'Hatched bars = house estimate. They fade as more listeners tune in.',
+      text: house,
       cls: 'chip note',
       onTap: () => {
         writeLocal(HATCH_SEEN_KEY, '1');
@@ -548,9 +532,24 @@ export const App = () => {
             {b.rerunOfDay !== null && <p className="kicker">RERUN of broadcast #{b.rerunOfDay}</p>}
             <h1 className="subject">{b.subject}</h1>
             {revealed ? (
-              revisitLine && <p className="prompt">{revisitLine}</p>
+              <>
+                {revisitLine && <p className="kicker">{revisitLine}</p>}
+                {/* M2-C: the result in one plain sentence, before any chart or formula */}
+                <p
+                  className={`lead${animate ? ' fade' : ''}`}
+                  style={animate ? { animationDelay: `${SCORE_START_MS}ms` } : undefined}
+                >
+                  {revealSentence(play.call, play.t, play.status === 'live' && play.mode === 'onair')}
+                </p>
+                <p className="prompt">{contrastLine(play.take, play.t, b.poleA, b.poleB, play.n)}</p>
+              </>
+            ) : step ? (
+              <>
+                <p className="step-q">{step.prompt}</p>
+                <p className="step-sub">{step.sub}</p>
+              </>
             ) : (
-              <p className="prompt">{step ? step.prompt : b.question}</p>
+              <p className="prompt">{b.question}</p>
             )}
           </section>
 
@@ -593,11 +592,12 @@ export const App = () => {
                 t={revealed ? play.t : null}
                 sweep={swept}
                 pins={revealed ? play.pins : null}
-                hint={showHint}
+                hint={hand}
+                wiggle={editable && !stepMoved}
                 onChange={onDial}
                 onDragStart={phase === 'call' ? audio.startStatic : undefined}
                 onDragEnd={audio.stopStatic}
-                ariaLabel={phase === 'take' ? 'Your take on the FM band' : 'Your crowd call on the FM band'}
+                ariaLabel={phase === 'take' ? 'Your opinion on the dial' : 'Your guess for the crowd on the dial'}
                 valueText={readoutText}
               />
             </div>
@@ -609,25 +609,28 @@ export const App = () => {
 
           {loggedOut && !revealed ? (
             <section className="flex flex-col gap-3">
-              <p className="on-wall">Log in to tune in. One play per listener per day.</p>
+              <p className="on-wall">Log in to play. One play per person per day.</p>
               <button type="button" className="btn primary" onClick={() => showLoginPrompt()}>
-                LOG IN TO TUNE IN
+                LOG IN TO PLAY
               </button>
             </section>
           ) : phase === 'take' ? (
             <button type="button" className="btn take" disabled={!takeMoved} onClick={lockTake}>
-              LOCK MY TAKE
+              LOCK MY OPINION
             </button>
           ) : phase === 'call' || phase === 'submitting' ? (
             <section className="flex flex-col gap-1">
               <button
                 type="button"
                 className="btn primary"
-                disabled={phase === 'submitting'}
+                disabled={phase === 'submitting' || !callMoved}
                 onClick={() => void submit()}
               >
-                {phase === 'submitting' ? 'BROADCASTING…' : submitError ? 'RETRY BROADCAST' : 'BROADCAST MY CALL'}
+                {phase === 'submitting' ? 'LOCKING…' : submitError ? 'TRY AGAIN' : 'LOCK MY GUESS'}
               </button>
+              {phase === 'call' && !callMoved && (
+                <p className="on-wall">Move the red needle first (drag it or tap the dial).</p>
+              )}
               {submitError && <p className="err on-wall">Didn't go through: {submitError}</p>}
               {phase === 'call' && (
                 <button
@@ -635,7 +638,7 @@ export const App = () => {
                   className="link-btn self-center text-[var(--face)]"
                   onClick={() => setGame((g) => ({ ...g, phase: 'take' }))}
                 >
-                  ◄ change my take
+                  ◄ change my opinion
                 </button>
               )}
             </section>
@@ -658,7 +661,11 @@ export const App = () => {
                   play={play}
                   now={now}
                   animate={animate}
-                  onLogbook={() => setView('logbook')}
+                  onLogbook={() => {
+                    // Leaving the reveal ends its one-time animations (no replay on the way back).
+                    setGame((g) => ({ ...g, fresh: false }));
+                    setView('logbook');
+                  }}
                 />
               </div>
             </>

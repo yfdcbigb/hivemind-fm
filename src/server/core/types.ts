@@ -16,6 +16,7 @@ export type RedisLike = Pick<
   | 'hSet'
   | 'hSetNX'
   | 'hGetAll'
+  | 'hDel'
   | 'hIncrBy'
   | 'zAdd'
   | 'zRange'

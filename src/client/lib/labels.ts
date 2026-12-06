@@ -1,6 +1,6 @@
 /**
- * Dial marker label layout (design §6.4: `CROWD 102.2`, `YOUR CALL 101.0`,
- * `YOUR TAKE 101.4`). Pure and DOM-free so it runs under `node --test`.
+ * Dial marker label layout (design §6.4, M2-C wording: `CROWD 102.2`,
+ * `YOUR GUESS 101.0`, `YOU 101.4`). Pure and DOM-free so it runs under `node --test`.
  *
  * Each marker is a vertical needle ("pole") that runs from the band to its
  * label. Labels live in horizontal lanes beside the band; lane 0 is the lane
@@ -19,7 +19,7 @@
  *
  * Three wide labels in one stack can form a cycle with no clean layout (each
  * label must cover a neighbour's pole), so the dial splits them into two
- * regions (`dialLabels`): CROWD above the band, YOUR CALL / YOUR TAKE hanging
+ * regions (`dialLabels`): CROWD above the band, YOUR GUESS / YOU hanging
  * below it. Two labels in a region always have a clean layout.
  */
 import { formatFm } from '../../shared/scoring.ts';
@@ -219,14 +219,19 @@ const place = (
     return { ...p, kind, region, text: item ? item.text : null };
   });
 
+/** Pill texts (M2-C plain words): `YOU 101.4`, `YOUR GUESS 101.0`, `CROWD 102.2`. */
+export const pillText = (kind: DialLabelKind, p: number): string =>
+  `${kind === 'take' ? 'YOU' : kind === 'call' ? 'YOUR GUESS' : 'CROWD'} ${formatFm(p)}`;
+
 /**
  * Marker labels for the dial in each mode:
  * - `take` / `static`: none (the readout shows the value).
- * - `call`: `YOUR TAKE 101.4` below the band. The red needle is a bare pole
- *   reaching the lane next to the band, so the label hangs in the far lane or
- *   flips sides to dodge it.
- * - `reveal`: `CROWD 102.2` above the band; `YOUR CALL 101.0` and
- *   `YOUR TAKE 101.4` below it.
+ * - `call`: `YOUR GUESS 101.0` above the band on the red needle, `YOU 101.4`
+ *   below it. Below the band the red needle is a bare pole reaching the lane
+ *   next to the band, so the YOU label hangs in the far lane or flips sides to
+ *   dodge it.
+ * - `reveal`: `CROWD 102.2` above the band; `YOUR GUESS 101.0` and `YOU 101.4`
+ *   below it.
  */
 export const dialLabels = (
   mode: DialLabelMode,
@@ -234,17 +239,20 @@ export const dialLabels = (
   call: number,
   t: number | null
 ): DialLabel[] => {
-  const takeText = `YOUR TAKE ${formatFm(take)}`;
+  const takeText = pillText('take', take);
   if (mode === 'call') {
     const needle: Item = { ...input('call', call, null), poleLane: NEAR_LANE };
-    return place('below', [input('take', take, takeText), needle], LANES_BELOW);
+    return [
+      ...place('above', [input('call', call, pillText('call', call))], LANES_ABOVE),
+      ...place('below', [input('take', take, takeText), needle], LANES_BELOW),
+    ];
   }
   if (mode === 'reveal' && t !== null) {
     return [
-      ...place('above', [input('crowd', t, `CROWD ${formatFm(t)}`)], LANES_ABOVE),
+      ...place('above', [input('crowd', t, pillText('crowd', t))], LANES_ABOVE),
       ...place(
         'below',
-        [input('call', call, `YOUR CALL ${formatFm(call)}`), input('take', take, takeText)],
+        [input('call', call, pillText('call', call)), input('take', take, takeText)],
         LANES_BELOW
       ),
     ];

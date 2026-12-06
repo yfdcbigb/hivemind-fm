@@ -161,7 +161,7 @@ describe('dialLabels (the three dial markers)', () => {
     assert.deepEqual(dialLabels('static', 100, 100, 142), []);
   });
 
-  test('§6.4 copy: CROWD 102.2 above, YOUR CALL 101.0 / YOUR TAKE 101.4 below', () => {
+  test('plain copy: CROWD 102.2 above, YOUR GUESS 101.0 / YOU 101.4 below', () => {
     const ls = dialLabels('reveal', 134, 130, 142);
     assert.deepEqual(
       region(ls, 'above').map((l) => l.text),
@@ -169,23 +169,26 @@ describe('dialLabels (the three dial markers)', () => {
     );
     assert.deepEqual(
       region(ls, 'below').map((l) => l.text),
-      ['YOUR CALL 101.0', 'YOUR TAKE 101.4']
+      ['YOUR GUESS 101.0', 'YOU 101.4']
     );
   });
 
-  test('call phase: the take label dodges the bare red needle', () => {
-    const ls = dialLabels('call', 100, 104, null);
+  test('call phase: YOUR GUESS pill above; the YOU label dodges the bare red needle below', () => {
+    const all = dialLabels('call', 100, 140, null);
+    const pill = region(all, 'above');
+    assert.deepEqual(pill.map((l) => [l.kind, l.text]), [['call', 'YOUR GUESS 102.0']]);
+    const ls = region(all, 'below');
     const take = ls.find((l) => l.kind === 'take');
     const call = ls.find((l) => l.kind === 'call');
     assert.ok(take && call);
     assert.equal(call.text, null);
-    assert.equal(take.text, 'YOUR TAKE 98.0');
+    assert.equal(take.text, 'YOU 98.0');
     // The needle only reaches the lane next to the band, so the label hangs in the far lane.
     assert.equal(call.lane, LANES_BELOW - 1);
     assert.equal(take.lane, 0);
     assert.equal(countConflicts(ls, 3), 0);
     // Right at the band end there is no room to flip; the far lane still works.
-    assert.equal(countConflicts(dialLabels('call', 0, 5, null), 3), 0);
+    assert.equal(countConflicts(region(dialLabels('call', 0, 5, null), 'below'), 3), 0);
   });
 
   test('a single stack can deadlock; the two-region split does not', () => {
@@ -219,7 +222,9 @@ describe('dialLabels (the three dial markers)', () => {
           }
         }
         const cl = dialLabels('call', take, call, null);
-        assert.equal(countConflicts(cl, 3), 0, `call phase take ${take} call ${call}`);
+        for (const r of ['above', 'below'] as const) {
+          assert.equal(countConflicts(region(cl, r), 3), 0, `call phase take ${take} call ${call} ${r}`);
+        }
       }
     }
   });

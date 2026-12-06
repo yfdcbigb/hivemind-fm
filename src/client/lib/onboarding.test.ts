@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { InitResponse, PlayResult } from '../../shared/api.ts';
-import { isFirstPlay, showStepHint } from './onboarding.ts';
+import { isFirstPlay, showHand } from './onboarding.ts';
 
 const user = { name: 'a', streak: 0, maxStreak: 0, streakLost: false, played: 0, avg: null, best: null, hits80: 0, onboarded: false, subscribed: false };
 
@@ -30,28 +30,28 @@ const init = (over: Partial<InitResponse> = {}): InitResponse => ({
   ...over,
 });
 
-describe('isFirstPlay (§6.2)', () => {
+describe('isFirstPlay (§6.2, server flag is authoritative)', () => {
   test('fresh logged-in listener who never played → tutorial', () => {
-    assert.equal(isFirstPlay(init(), null), true);
-    assert.equal(isFirstPlay(init({ mode: 'replay' }), null), true);
+    assert.equal(isFirstPlay(init()), true);
+    assert.equal(isFirstPlay(init({ mode: 'replay' })), true);
   });
-  test('server flag, local flag, already played, logged out → no tutorial', () => {
-    assert.equal(isFirstPlay(init({ user: { ...user, onboarded: true } }), null), false);
-    assert.equal(isFirstPlay(init(), '1'), false);
-    assert.equal(isFirstPlay(init({ play: played }), null), false);
-    assert.equal(isFirstPlay(init({ mode: 'loggedOut', user: null }), null), false);
-    assert.equal(isFirstPlay(init({ mode: 'notBroadcast' }), null), false);
+  test('server flag, already played, logged out → no tutorial', () => {
+    assert.equal(isFirstPlay(init({ user: { ...user, onboarded: true } })), false);
+    assert.equal(isFirstPlay(init({ play: played })), false);
+    assert.equal(isFirstPlay(init({ mode: 'loggedOut', user: null })), false);
+    assert.equal(isFirstPlay(init({ mode: 'notBroadcast' })), false);
+  });
+  test('after the dev reset (onboarded cleared, played before) → tutorial again', () => {
+    assert.equal(isFirstPlay(init({ user: { ...user, played: 3, onboarded: false } })), true);
   });
 });
 
-describe('showStepHint', () => {
-  const base = { tutorial: true, step: 'take' as const, moved: false, dismissed: false };
-  test('only before the first drag of the step, only in the tutorial', () => {
-    assert.equal(showStepHint(base), true);
-    assert.equal(showStepHint({ ...base, step: 'call' }), true);
-    assert.equal(showStepHint({ ...base, moved: true }), false);
-    assert.equal(showStepHint({ ...base, dismissed: true }), false);
-    assert.equal(showStepHint({ ...base, tutorial: false }), false);
-    assert.equal(showStepHint({ ...base, step: 'other' }), false);
+describe('showHand (M2-C)', () => {
+  test('step 2: everyone until the red needle moves; step 1: tutorial only', () => {
+    assert.equal(showHand({ tutorial: false, step: 'call', moved: false }), true);
+    assert.equal(showHand({ tutorial: false, step: 'call', moved: true }), false);
+    assert.equal(showHand({ tutorial: true, step: 'take', moved: false }), true);
+    assert.equal(showHand({ tutorial: false, step: 'take', moved: false }), false);
+    assert.equal(showHand({ tutorial: true, step: 'other', moved: false }), false);
   });
 });

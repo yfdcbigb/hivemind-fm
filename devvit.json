@@ -71,6 +71,14 @@
         "forUserType": "moderator",
         "postFilter": "currentApp",
         "endpoint": "/internal/menu/close-day"
+      },
+      {
+        "label": "Hivemind FM (dev): reset my play",
+        "description": "DEV ONLY, remove before submission: delete your play on this post so you can replay it",
+        "location": "post",
+        "forUserType": "moderator",
+        "postFilter": "currentApp",
+        "endpoint": "/internal/menu/dev-reset-play"
       }
     ]
   },

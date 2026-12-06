@@ -87,6 +87,14 @@ export class FakeRedis implements RedisLike {
     return Object.fromEntries(this.hashes.get(key) ?? []);
   }
 
+  async hDel(key: string, fields: string[]): Promise<number> {
+    const h = this.hashes.get(key);
+    if (!h) return 0;
+    let removed = 0;
+    for (const f of fields) if (h.delete(f)) removed++;
+    return removed;
+  }
+
   async hIncrBy(key: string, field: string, value: number): Promise<number> {
     const h = this.hash(key);
     const next = Number(h.get(field) ?? '0') + value;

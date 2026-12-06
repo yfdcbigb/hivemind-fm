@@ -16,22 +16,44 @@
           <span class="hfm-logo">HIVEMIND FM</span>
           <span class="onair"><span id="lamp" class="lamp blink"></span><span id="onair">ON AIR</span></span>
         </div>
+        <!-- M2-C: the goal in plain English before anything else. -->
+        <h1 class="goal">Can you read the room?</h1>
+        <p class="goal-sub">Guess where everyone else lands. Your own opinion doesn't score.</p>
         <div id="header" class="splash-header num">WARMING UP…</div>
         <div class="faceplate">
           <div id="subject" class="subject">Tuning in…</div>
-          <svg class="splash-dial" viewBox="0 0 300 44" role="img" aria-label="FM band 88 to 108">
+          <!-- Dial + ~3 s CSS-only demo (guess needle moves, crowd bars rise, score pops).
+               The un-animated markup is the final frame (shown under prefers-reduced-motion). -->
+          <svg id="dial" class="splash-dial demo" viewBox="0 0 300 66" role="img" aria-label="Demo: your guess needle moves next to the crowd's bars and scores 84 points">
+            <g class="demo-only demo-bars">
+              <rect x="137.8" y="41" width="11.2" height="3" /><rect x="151" y="38" width="11.2" height="6" /><rect x="164.2" y="34" width="11.2" height="10" /><rect x="177.4" y="27" width="11.2" height="17" /><rect x="190.6" y="19" width="11.2" height="25" /><rect x="203.8" y="25" width="11.2" height="19" /><rect x="217" y="34" width="11.2" height="10" /><rect x="230.2" y="39" width="11.2" height="5" /><rect x="243.4" y="42" width="11.2" height="2" />
+            </g>
             <path
               class="scale-ticks"
-              d="M18 30V18M31.2 30V23M44.4 30V18M57.6 30V23M70.8 30V18M84 30V23M97.2 30V18M110.4 30V23M123.6 30V18M136.8 30V23M150 30V18M163.2 30V23M176.4 30V18M189.6 30V23M202.8 30V18M216 30V23M229.2 30V18M242.4 30V23M255.6 30V18M268.8 30V23M282 30V18"
+              d="M18 44V32M31.2 44V37M44.4 44V32M57.6 44V37M70.8 44V32M84 44V37M97.2 44V32M110.4 44V37M123.6 44V32M136.8 44V37M150 44V32M163.2 44V37M176.4 44V32M189.6 44V37M202.8 44V32M216 44V37M229.2 44V32M242.4 44V37M255.6 44V32M268.8 44V37M282 44V32"
             />
-            <path class="scale-band" d="M18 30H282" />
-            <path class="scale-a" d="M18 35H57.6" />
-            <path class="scale-b" d="M242.4 35H282" />
-            <g id="marks"><line class="mark-outline sway" x1="150" x2="150" y1="3" y2="41" /><line class="mark sway" x1="150" x2="150" y1="3" y2="41" /></g>
+            <path class="scale-band" d="M18 44H282" />
+            <path class="scale-a" d="M18 49H57.6" />
+            <path class="scale-b" d="M242.4 49H282" />
+            <g class="demo-only demo-crowd" transform="translate(196 0)">
+              <line class="mark-outline" x1="0" x2="0" y1="14" y2="47" /><line class="mark crowd" x1="0" x2="0" y1="14" y2="47" />
+              <text class="demo-label" x="5" y="12">CROWD</text>
+            </g>
+            <g class="demo-only" transform="translate(186 0)">
+              <g class="demo-guess">
+                <line class="mark-outline" x1="0" x2="0" y1="4" y2="52" /><line class="mark" x1="0" x2="0" y1="4" y2="52" />
+                <text class="demo-label end" x="-5" y="10">YOUR GUESS</text>
+              </g>
+            </g>
+            <g class="demo-only demo-score" transform="translate(58 17)">
+              <rect x="-34" y="-12" width="68" height="22" rx="4" />
+              <text x="0" y="4">84 PTS</text>
+            </g>
+            <g id="marks"></g>
             <g class="scale-num">
-              <text x="18" y="11">88</text>
-              <text x="150" y="11">98</text>
-              <text x="282" y="11">108</text>
+              <text x="18" y="63">88</text>
+              <text x="150" y="63">98</text>
+              <text x="282" y="63">108</text>
             </g>
           </svg>
           <div class="poles">
@@ -40,7 +62,7 @@
           </div>
         </div>
         <div id="meta" class="splash-line num"></div>
-        <button id="btn" class="btn primary" type="button">TUNE IN</button>
+        <button id="btn" class="btn primary" type="button">PLAY</button>
         <button id="retry" class="btn small hidden" type="button">RETRY</button>
         <div id="played" class="splash-line num hidden"></div>
         <div id="streakRow" class="splash-line num hidden">

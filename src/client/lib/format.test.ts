@@ -6,7 +6,6 @@ import {
   absoluteUrl,
   chartHeader,
   chartHeights,
-  firstListenerNote,
   formulaLine,
   lamps,
   logbookRow,
@@ -18,7 +17,7 @@ import {
   statusNotes,
   streakLine,
   subredditUrl,
-  takeLine,
+  percentileLine,
   yesterdayLine,
 } from './format.ts';
 import { decodeHandoff, encodeHandoff, isInitResponse } from './handoff.ts';
@@ -102,21 +101,21 @@ const init = (over: Partial<InitResponse> = {}): InitResponse => ({
   ...over,
 });
 
-describe('formulaLine (§2, §3.3 worked examples, T = 102.2 FM)', () => {
-  test('call 101.0 → 76 SOME STATIC', () => {
-    assert.equal(formulaLine(130, 142), 'OFF BY 1.2 MHz → 100 − 20 × 1.2 = 76 · SOME STATIC');
+describe('formulaLine (§3.3 worked examples, T = 102.2 FM, plain M2-C wording)', () => {
+  test('call 101.0 → 76', () => {
+    assert.equal(formulaLine(130, 142), 'Score = 100 − 20 × 1.2 MHz off = 76');
   });
-  test('call 102.2 → 100 LOCKED ON', () => {
-    assert.equal(formulaLine(142, 142), 'OFF BY 0.0 MHz → 100 − 20 × 0.0 = 100 · LOCKED ON');
+  test('call 102.2 → 100', () => {
+    assert.equal(formulaLine(142, 142), 'Score = 100 − 20 × 0.0 MHz off = 100');
   });
-  test('call 98.0 → 16 HEAVY STATIC', () => {
-    assert.equal(formulaLine(100, 142), 'OFF BY 4.2 MHz → 100 − 20 × 4.2 = 16 · HEAVY STATIC');
+  test('call 98.0 → 16', () => {
+    assert.equal(formulaLine(100, 142), 'Score = 100 − 20 × 4.2 MHz off = 16');
   });
-  test('call 95.0 → 0 DEAD AIR (raw below zero)', () => {
-    assert.equal(formulaLine(70, 142), 'OFF BY 7.2 MHz → 100 − 20 × 7.2 < 0 → 0 · DEAD AIR');
+  test('call 95.0 → 0 (raw below zero)', () => {
+    assert.equal(formulaLine(70, 142), 'Score = 100 − 20 × 7.2 MHz off, below zero, so 0');
   });
   test('exactly 5.0 MHz off', () => {
-    assert.equal(formulaLine(192, 142), 'OFF BY 5.0 MHz → 100 − 20 × 5.0 = 0 · DEAD AIR');
+    assert.equal(formulaLine(192, 142), 'Score = 100 − 20 × 5.0 MHz off = 0');
   });
 });
 
@@ -129,74 +128,60 @@ describe('status label and notes (§3.4)', () => {
 
   test('live note shows the countdown to 00:00 UTC', () => {
     const notes = statusNotes(play(), NOON);
-    assert.equal(notes[0], 'LIVE · locks at 00:00 UTC (in 12h 0m)');
-    assert.equal(notes[1], 'Your score follows the crowd until it locks.');
+    assert.equal(notes[0], 'LIVE · final result at 00:00 UTC (in 12h 0m)');
+    assert.equal(notes[1], 'Your score moves with the crowd until then.');
   });
 
   test('live note mentions a moved crowd', () => {
     const notes = statusNotes(play({ points: 72, submitPoints: 76 }), NOON);
-    assert.match(notes[1] ?? '', /You had 76 when you tuned in/);
+    assert.match(notes[1] ?? '', /You had 76 when you played; the crowd has moved since/);
   });
 
   test('final note shows the locked crowd and the old live score', () => {
     const notes = statusNotes(play({ status: 'final', t: 150, points: 60, submitPoints: 76 }), NOON);
     assert.deepEqual(notes, [
-      'FINAL · the crowd locked at 103.0 FM',
-      'You had 76 LIVE when you tuned in.',
+      'FINAL · the crowd landed at 103.0',
+      'You had 76 when you played.',
     ]);
   });
 
   test('replay note', () => {
     const notes = statusNotes(play({ mode: 'replay', status: 'final' }), NOON);
-    assert.equal(notes[0], 'REPLAY — not counted');
+    assert.equal(notes[0], 'PRACTICE · not scored');
   });
 });
 
-describe('takeLine (§3.5)', () => {
+describe('percentileLine (§3.5)', () => {
   test('pole B lean uses pct', () => {
     assert.equal(
-      takeLine(play(), 'Crime', 'Delicacy'),
-      'Your take leans DELICACY — further than 64% of listeners'
+      percentileLine(play(), 'Crime', 'Delicacy'),
+      'You lean Delicacy harder than 64% of players.'
     );
   });
   test('pole A lean uses 1 − pct', () => {
     assert.equal(
-      takeLine(play({ take: 40, percentile: 0.1 }), 'Crime', 'Delicacy'),
-      'Your take leans CRIME — further than 90% of listeners'
+      percentileLine(play({ take: 40, percentile: 0.1 }), 'Crime', 'Delicacy'),
+      'You lean Crime harder than 90% of players.'
     );
   });
-  test('dead centre', () => {
-    assert.equal(takeLine(play({ take: 102 }), 'A', 'B'), 'Your take: 98.2 FM, dead centre.');
+  test('right in the middle → no line', () => {
+    assert.equal(percentileLine(play({ take: 102 }), 'A', 'B'), null);
   });
-  test('hidden below 5 listeners', () => {
-    assert.equal(
-      takeLine(play({ n: 3, percentile: null }), 'A', 'B'),
-      "You're listener #3. Percentiles unlock at 5."
-    );
+  test('hidden below 5 players (the tiny-crowd chip speaks instead)', () => {
+    assert.equal(percentileLine(play({ n: 3, percentile: null }), 'A', 'B'), null);
   });
 });
 
 describe('chart header and helpers (§6.4)', () => {
-  test('small crowd', () => {
-    assert.equal(
-      chartHeader({ n: 3, houseWeight: 0.7692 }),
-      'SMALL CROWD · 3 listeners + house estimate 77%'
-    );
+  test('tiny crowd says "so far"', () => {
+    assert.equal(chartHeader({ n: 3 }), "EVERYONE'S OPINIONS · 3 players so far · CROWD = the middle");
   });
   test('big crowd', () => {
-    assert.equal(
-      chartHeader({ n: 214, houseWeight: 0.0446 }),
-      'CROWD SIGNAL · 214 listeners + house estimate 4%'
-    );
+    assert.equal(chartHeader({ n: 214 }), "EVERYONE'S OPINIONS · 214 players · CROWD = the middle");
   });
-  test('singular listener', () => {
-    assert.equal(plural(1, 'listener'), '1 listener');
-    assert.match(chartHeader({ n: 1, houseWeight: 0.909 }), /1 listener \+/);
-  });
-  test('first listener note', () => {
-    assert.ok(firstListenerNote({ n: 1, mode: 'onair' }));
-    assert.equal(firstListenerNote({ n: 2, mode: 'onair' }), null);
-    assert.equal(firstListenerNote({ n: 1, mode: 'replay' }), null);
+  test('singular player', () => {
+    assert.equal(plural(1, 'player'), '1 player');
+    assert.equal(chartHeader({ n: 1 }), "EVERYONE'S OPINIONS · 1 player so far · CROWD = the middle");
   });
   test('chartHeights scales the tallest stack to maxPx', () => {
     const h = chartHeights(
@@ -225,7 +210,7 @@ describe('splash lines (§6.1)', () => {
   test('yesterday final', () => {
     assert.equal(
       yesterdayLine(init().yesterday),
-      'Yesterday #2 Reclining seat → 99.4 FM (leans RUDE) · you 81 final'
+      'Yesterday: Reclining seat → the crowd landed at 99.4 (leans Rude) · you scored 81'
     );
   });
   test('yesterday not closed yet', () => {
@@ -233,7 +218,7 @@ describe('splash lines (§6.1)', () => {
     assert.ok(y);
     assert.equal(
       yesterdayLine({ ...y, tFinal: null, yourFinal: null }),
-      'Yesterday #2 Reclining seat · 186 listeners · still locking'
+      'Yesterday: Reclining seat · 186 players · result coming soon'
     );
   });
   test('no yesterday', () => {
@@ -245,7 +230,7 @@ describe('splash lines (§6.1)', () => {
     assert.equal(streakLine(null), null);
     assert.equal(
       streakLine(user({ streak: 0, streakLost: true })),
-      'Streak lost — tune in today to restart'
+      'Streak lost. Play today to start a new one'
     );
   });
   test('next broadcast countdown', () => {
@@ -258,37 +243,37 @@ describe('splashView states (§6.1)', () => {
   test('fresh', () => {
     const v = splashView(init(), NOON);
     assert.equal(v.header, 'BROADCAST #3 · WED DEC 9');
-    assert.equal(v.meta, '214 listeners · closes in 12h 0m');
-    assert.deepEqual(v.button, { label: 'TUNE IN', action: 'expand' });
+    assert.equal(v.meta, '214 players so far · closes in 12h 0m');
+    assert.deepEqual(v.button, { label: 'PLAY', action: 'expand' });
     assert.equal(v.lampOn, true);
     assert.equal(v.played, null);
     assert.equal(v.markers, null);
   });
   test('already played', () => {
     const v = splashView(init({ play: play() }), NOON);
-    assert.equal(v.button.label, 'SEE THE SIGNAL');
-    assert.equal(v.played, 'You: 76 LIVE · crowd now 102.2 FM');
+    assert.equal(v.button.label, 'SEE MY RESULT');
+    assert.equal(v.played, 'You scored 76 so far · crowd now at 102.2');
     assert.deepEqual(v.markers, { take: 134, call: 130, t: 142 });
   });
   test('logged out', () => {
     const v = splashView(init({ mode: 'loggedOut', user: null }), NOON);
-    assert.deepEqual(v.button, { label: 'LOG IN TO TUNE IN', action: 'login' });
+    assert.deepEqual(v.button, { label: 'LOG IN TO PLAY', action: 'login' });
     assert.ok(v.yesterday);
     assert.equal(v.streak, null);
   });
   test('closed (old post)', () => {
     const v = splashView(init({ mode: 'replay', status: 'closed' }), NOON);
     assert.equal(v.lampOn, false);
-    assert.equal(v.meta, 'OFF AIR · 214 listeners');
-    assert.equal(v.button.label, 'REPLAY (not counted)');
+    assert.equal(v.meta, 'OFF AIR · 214 players');
+    assert.equal(v.button.label, 'PRACTICE (NOT SCORED)');
   });
   test('closed and played shows the final crowd', () => {
     const v = splashView(
       init({ mode: 'replay', status: 'closed', play: play({ status: 'final', t: 150, points: 60 }) }),
       NOON
     );
-    assert.equal(v.meta, 'OFF AIR · final 103.0 FM · 214 listeners');
-    assert.equal(v.played, 'You: 60 FINAL · crowd final 103.0 FM');
+    assert.equal(v.meta, 'OFF AIR · crowd landed at 103.0 · 214 players');
+    assert.equal(v.played, 'You scored 60 · crowd landed at 103.0');
   });
   test('not a broadcast', () => {
     const v = splashView(init({ mode: 'notBroadcast', day: null, broadcast: null }), NOON);
@@ -315,10 +300,10 @@ describe('logbookRow (§6.7)', () => {
     });
     assert.deepEqual(r, {
       title: '#2 Reclining seat',
-      crowd: 'crowd 99.4 FM (leans RUDE)',
-      you: 'you 81',
-      listeners: '186 listeners',
-      takeCall: { take: 'your take 101.4', call: 'your call 99.0' },
+      crowd: 'crowd 99.4 (leans Rude)',
+      you: 'you scored 81',
+      listeners: '186 players',
+      takeCall: { take: 'you 101.4', call: 'your guess 99.0' },
     });
   });
   test('live day', () => {
@@ -337,9 +322,9 @@ describe('logbookRow (§6.7)', () => {
       yourReplay: false,
       permalink: null,
     });
-    assert.equal(r.crowd, 'crowd still tuning');
-    assert.equal(r.you, 'you 76 LIVE');
-    assert.equal(r.listeners, '1 listener');
+    assert.equal(r.crowd, 'crowd still deciding');
+    assert.equal(r.you, 'you scored 76 so far');
+    assert.equal(r.listeners, '1 player');
     assert.equal(r.takeCall, null);
   });
   test('replay play shows take/call with a replay tag', () => {
@@ -358,8 +343,8 @@ describe('logbookRow (§6.7)', () => {
       yourReplay: true,
       permalink: null,
     });
-    assert.equal(r.you, 'replayed (not counted)');
-    assert.deepEqual(r.takeCall, { take: 'your take 88.0', call: 'your call 108.0' });
+    assert.equal(r.you, 'practice (not scored)');
+    assert.deepEqual(r.takeCall, { take: 'you 88.0', call: 'your guess 108.0' });
   });
 });
 

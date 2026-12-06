@@ -219,6 +219,35 @@
       transform: translateX(-36px);
     }
   }
+  /* Step 2: the hand presses on the red needle itself (it doesn't slide away). */
+  .hand.press {
+    animation: hand-press 900ms ease-in-out infinite;
+  }
+  @keyframes hand-press {
+    50% {
+      transform: translateY(-4px);
+    }
+  }
+  /* M2-C: an unmoved needle wiggles until the first drag ("drag me"). */
+  .wiggle {
+    animation: wiggle 1.1s ease-in-out infinite;
+  }
+  @keyframes wiggle {
+    0%,
+    60%,
+    100% {
+      transform: translateX(0);
+    }
+    15% {
+      transform: translateX(-5px);
+    }
+    30% {
+      transform: translateX(5px);
+    }
+    45% {
+      transform: translateX(-3px);
+    }
+  }
   .bar {
     transform-box: fill-box;
     transform-origin: bottom;
@@ -289,12 +318,49 @@
     text-align: right;
     margin-top: 6px;
   }
+  .meter-flavour {
+    font-family: var(--font-display);
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    opacity: 0.6;
+    text-align: right;
+  }
+  /* M2-C: the formula is supporting detail, the lead sentence carries the result. */
   .formula {
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.3;
+    opacity: 0.85;
+    font-variant-numeric: tabular-nums;
+  }
+  /* Reveal lead sentence: "You guessed the crowd at 95.6. …" */
+  .lead {
     font-family: var(--font-display);
     font-weight: 900;
-    font-size: 15px;
-    line-height: 1.3;
+    font-size: 19px;
+    line-height: 1.25;
     font-variant-numeric: tabular-nums;
+  }
+  .lead.fade {
+    animation: lead-in 300ms ease-out both;
+  }
+  @keyframes lead-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+  /* Step question: "What do YOU think?" */
+  .step-q {
+    font-family: var(--font-display);
+    font-weight: 900;
+    font-size: 20px;
+    line-height: 1.15;
+  }
+  .step-sub {
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.3;
   }
   .formula .arrow {
     font-family: var(--font-body);
@@ -431,6 +497,13 @@
     border: 2px dashed var(--ink);
     border-radius: 8px;
     padding: 8px 10px;
+  }
+  /* Spoiler segment in the reply preview (hidden on Reddit until tapped). */
+  .preview .spoiler {
+    background: var(--ink);
+    color: var(--face);
+    border-radius: 3px;
+    padding: 0 3px;
   }
   .link-btn {
     background: none;
@@ -596,7 +669,10 @@
     transition-delay: 0ms !important;
     scroll-behavior: auto !important;
   }
-  .hand {
+  .hand:not(.press) {
     display: none;
+  }
+  .wiggle {
+    animation: none !important;
   }
 }

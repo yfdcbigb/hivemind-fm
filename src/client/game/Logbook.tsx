@@ -74,7 +74,7 @@ export const Logbook = ({ onBack }: { onBack: () => void }) => {
   return (
     <section className="card flex flex-col gap-3">
       <div className="flex items-center justify-between">
-        <h2 className="subject">LOGBOOK</h2>
+        <h2 className="subject">PAST DAYS</h2>
         <button type="button" className="link-btn" onClick={onBack}>
           ◄ back
         </button>
@@ -97,7 +97,7 @@ export const Logbook = ({ onBack }: { onBack: () => void }) => {
       )}
       {state.kind === 'ready' && (
         <>
-          {state.data.entries.length === 0 && <p className="muted">No past broadcasts yet. Check back tomorrow.</p>}
+          {state.data.entries.length === 0 && <p className="muted">No past days yet. Check back tomorrow.</p>}
           {state.data.entries.map((e, i) => {
             const row = logbookRow(e);
             const permalink = e.permalink;
@@ -136,7 +136,7 @@ export const Logbook = ({ onBack }: { onBack: () => void }) => {
           })}
           {state.data.topTuners.length > 0 && (
             <div className="flex flex-col gap-2">
-              <h3 className="kicker">TOP TUNERS YESTERDAY</h3>
+              <h3 className="kicker">BEST GUESSES YESTERDAY</h3>
               <ol className="tuners num">
                 {state.data.topTuners.map((t) => (
                   <li key={t.rank} className="chip">

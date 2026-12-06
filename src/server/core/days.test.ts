@@ -91,8 +91,8 @@ describe('ensureDay', () => {
     const pinned = h.io.calls.filter((c) => c.kind === 'pinned');
     assert.equal(pinned.length, 2);
     const text = pinned[1]?.text ?? '';
-    assert.ok(text.startsWith('📻 BROADCAST #2 thread.'));
-    assert.ok(text.includes('Yesterday #1 "Cereal is a soup": crowd locked at'), text);
+    assert.ok(text.startsWith('📻 BROADCAST #2: can you read the room?'));
+    assert.ok(text.includes('Yesterday #1 "Cereal is a soup": the crowd landed at'), text);
   });
 });
 
@@ -190,7 +190,7 @@ describe('closeDay', () => {
     assert.equal(final.parentId, rec.commentId);
     assert.equal(
       final.text,
-      '🔒 FINAL: crowd locked at 103.0 FM (leans RIGHT), 212 listeners, top tuner u/me (60).'
+      '🔒 FINAL: the crowd landed at 103.0 (leans RIGHT), 212 players. Best guess: u/me (60 pts).'
     );
     assert.ok(h.redis.expirations.has(KEYS.plays(1)));
     assert.ok(h.redis.expirations.has(KEYS.lb(1)));
@@ -224,7 +224,10 @@ describe('texts and helpers', () => {
   test('pinnedText without yesterday', () => {
     assert.equal(
       pinnedText(1, null),
-      "📻 BROADCAST #1 thread. Post your tuning as a reply here (the game's share button does it for you)."
+      [
+        "📻 BROADCAST #1: can you read the room? Guess where everyone else lands on today's question (your own opinion doesn't score).",
+        `Post your result as a reply to this comment and argue your case. The game's "Post my result" button does it for you.`,
+      ].join('\n\n')
     );
   });
 
@@ -239,12 +242,12 @@ describe('texts and helpers', () => {
     };
     assert.ok(
       pinnedText(3, s).endsWith(
-        'Yesterday #2 "Reclining your seat on a plane": crowd locked at 99.4 FM (leans RUDE), 186 listeners. Top tuner: u/abc (100).'
+        'Yesterday #2 "Reclining your seat on a plane": the crowd landed at 99.4 (leans RUDE), 186 players. Best guess: u/abc (100 pts).'
       )
     );
     assert.equal(
       finalText({ ...s, t: 150, n: 212, leanText: 'leans DELICACY' }),
-      '🔒 FINAL: crowd locked at 103.0 FM (leans DELICACY), 212 listeners, top tuner u/abc (100).'
+      '🔒 FINAL: the crowd landed at 103.0 (leans DELICACY), 212 players. Best guess: u/abc (100 pts).'
     );
   });
 

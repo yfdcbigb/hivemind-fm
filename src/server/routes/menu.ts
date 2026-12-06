@@ -12,6 +12,7 @@ import { dayNumber } from '../../shared/day';
 import { formatFm } from '../../shared/scoring';
 import { closeDay, ensureDay, errorText } from '../core/days';
 import { realDeps } from '../core/deps';
+import { devResetPlay } from '../core/game';
 import { dayForPost } from '../core/store';
 
 export const menu = new Hono();
@@ -201,5 +202,37 @@ menu.post('/close-day', async (c) => {
   } catch (error) {
     console.error('[hfm] close-day failed', error);
     return c.json<UiResponse>({ showToast: `Close day failed: ${errorText(error)}` });
+  }
+});
+
+// ---------- DEV ONLY (M2-C): remove before submission ----------
+
+/**
+ * DEV ONLY — "Hivemind FM (dev): reset my play". Lets a moderator replay the
+ * flow on the same playtest post. TODO(remove before submission): delete this
+ * route, `devResetPlay` in core/game.ts and the devvit.json menu item
+ * (see docs/platform-spike.md, M2-C).
+ */
+menu.post('/dev-reset-play', async (c) => {
+  const deps = realDeps();
+  try {
+    const req = await c.req.json<MenuItemRequest>();
+    const r = await devResetPlay(deps, context.userId, req.targetId);
+    const text =
+      r.status === 'reset'
+        ? `Dev: your play on #${r.day} was removed${r.wasOnAir ? ` (vote taken out, ${r.n} left)` : ''}. Reopen the post to play again.`
+        : r.status === 'none'
+          ? `Dev: you have no play on #${r.day}`
+          : r.status === 'closed'
+            ? `Dev: #${r.day} is closed; reset only works on a live day`
+            : r.status === 'loggedOut'
+              ? 'Dev: log in first'
+              : 'Dev: this post is not a Hivemind FM broadcast';
+    return c.json<UiResponse>({
+      showToast: { text, appearance: r.status === 'reset' ? 'success' : 'neutral' },
+    });
+  } catch (error) {
+    console.error('[hfm] dev reset failed', error);
+    return c.json<UiResponse>({ showToast: `Dev reset failed: ${errorText(error)}` });
   }
 });

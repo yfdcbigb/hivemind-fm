@@ -60,6 +60,12 @@ export type Outcome<T> = { ok: true; value: T } | Fail;
 
 const fail = (code: Fail['code'], message: string): Fail => ({ ok: false, code, message });
 
+/**
+ * One concise `[hfm] …` line for platform verification (`devvit logs`).
+ * Never pass personal text (the why, usernames) into it.
+ */
+const info = (deps: Deps, line: string): void => (deps.log ?? console.log)(`[hfm] ${line}`);
+
 // ---------- pure builders ----------
 
 export type BuildPlayInput = {
@@ -286,7 +292,7 @@ export const submitPlay = async (
 ): Promise<Outcome<PlayResult>> => {
   const { redis } = deps;
   const userId = viewer.userId;
-  if (!userId) return fail(401, 'Log in to tune in');
+  if (!userId) return fail(401, 'Log in to play');
   const input = parseSubmitBody(body);
   if (!input) return fail(400, 'take and call must be numbers on the 0..200 dial');
 
@@ -348,6 +354,7 @@ export const submitPlay = async (
     final: mode === 'replay' ? result.points : null,
   };
   await redis.hSet(KEYS.plays(day), { [userId]: serializePlay(stored) });
+  info(deps, `submit ok day=${day} n=${result.n} mode=${mode}`);
   return { ok: true, value: { ...result, submitPoints: result.points } };
 };
 
@@ -358,11 +365,11 @@ export const getSignal = async (
   viewer: Viewer,
   postId: string | undefined
 ): Promise<Outcome<PlayResult>> => {
-  if (!viewer.userId) return fail(401, 'Log in to tune in');
+  if (!viewer.userId) return fail(401, 'Log in to play');
   const loaded = await loadBroadcastDay(deps, postId);
   if (!loaded.ok) return loaded;
   const record = await readPlay(deps.redis, loaded.value.day, viewer.userId);
-  if (!record) return fail(404, "You haven't tuned in to this broadcast yet");
+  if (!record) return fail(404, "You haven't played this one yet");
   return {
     ok: true,
     value: await resultFor(deps, loaded.value, record, viewer.userId, true),
@@ -392,9 +399,9 @@ export const sharePlay = async (
   if (!loaded.ok) return loaded;
   const rec = loaded.value;
   const record = await readPlay(redis, rec.day, userId);
-  if (!record) return fail(404, 'Tune in before posting');
-  if (record.shared) return fail(409, 'Already posted to the thread');
-  if (!rec.commentId) return fail(503, 'The pinned thread is not ready yet');
+  if (!record) return fail(404, 'Play before posting');
+  if (record.shared) return fail(409, 'Already posted to the comments');
+  if (!rec.commentId) return fail(503, 'The comment thread is not ready yet');
   if (!(await acquireLock(redis, shareLockKey(rec.day, userId), 60_000))) {
     return fail(409, 'Already posting…');
   }
@@ -442,6 +449,7 @@ export const sharePlay = async (
           userError: errorText(userErr),
         };
       } catch (appErr) {
+        info(deps, `share FAILED user=${JSON.stringify(errorText(userErr))} app=${JSON.stringify(errorText(appErr))}`);
         return fail(502, `USER: ${errorText(userErr)}; APP: ${errorText(appErr)}`);
       }
     }
@@ -449,6 +457,11 @@ export const sharePlay = async (
     await redis.hSet(KEYS.plays(rec.day), {
       [userId]: serializePlay({ ...record, shared: true }),
     });
+    info(
+      deps,
+      `share ok mode=${response.mode} comment=${response.commentId}` +
+        (response.userError === null ? '' : ` userError=${JSON.stringify(response.userError)}`)
+    );
     return { ok: true, value: response };
   } finally {
     await redis.del(shareLockKey(rec.day, userId));
@@ -520,9 +533,66 @@ export const subscribeUser = async (
   try {
     await deps.io.subscribeToCurrentSubreddit();
   } catch (e) {
-    deps.log?.('[hfm] subscribe failed', errorText(e));
+    info(deps, `subscribe fallback ${JSON.stringify(errorText(e))}`);
     return { ok: true, value: { type: 'subscribe', ok: false, subredditName, error: errorText(e) } };
   }
   await deps.redis.hSet(KEYS.user(viewer.userId), { subscribed: '1' });
+  info(deps, 'subscribe ok');
   return { ok: true, value: { type: 'subscribe', ok: true, subredditName, error: null } };
+};
+
+// ---------- DEV ONLY: reset my play (remove before submission) ----------
+
+export type DevResetResult =
+  | { status: 'reset'; day: number; n: number; wasOnAir: boolean }
+  | { status: 'none' | 'closed'; day: number }
+  | { status: 'notBroadcast' | 'loggedOut' };
+
+/**
+ * DEV ONLY (M2-C playtest helper, menu "Hivemind FM (dev): reset my play").
+ * TODO(remove before submission): delete this, its menu route and the
+ * devvit.json menu item.
+ *
+ * Removes the invoking user's play for the post's day so they can replay the
+ * flow on the same post:
+ * - on-air play on a live day: the vote is taken out of `hfm:takes` (field
+ *   deleted when it reaches 0) and `hfm:n`, and `played` is decremented;
+ * - replay (not counted): only the play record goes;
+ * - on-air play on a closed day: refused, because T_final, the leaderboard and
+ *   the user's final stats were already computed from it.
+ * The streak is left alone: replaying the same day re-applies the same streak
+ * (`applyOnAirPlay` is idempotent within a day). `onboarded` is cleared so the
+ * first-play hints show again. A reply already posted to Reddit stays there.
+ */
+export const devResetPlay = async (
+  deps: Deps,
+  userId: string | undefined,
+  postId: string | undefined
+): Promise<DevResetResult> => {
+  const { redis } = deps;
+  if (!userId) return { status: 'loggedOut' };
+  const day = await dayForPost(redis, postId);
+  const rec = day === null ? null : await readDay(redis, day);
+  if (day === null || !rec) return { status: 'notBroadcast' };
+  const play = await readPlay(redis, day, userId);
+  if (!play) return { status: 'none', day };
+  const wasOnAir = play.mode === 'onair';
+  if (wasOnAir && rec.status === 'closed') return { status: 'closed', day };
+
+  const userKey = KEYS.user(userId);
+  if (wasOnAir) {
+    const field = String(play.take);
+    const left = await redis.hIncrBy(KEYS.takes(day), field, -1);
+    if (left <= 0) await redis.hDel(KEYS.takes(day), [field]);
+    const n = await redis.incrBy(KEYS.n(day), -1);
+    if (n < 0) await redis.set(KEYS.n(day), '0');
+    const played = await redis.hIncrBy(userKey, 'played', -1);
+    if (played < 0) await redis.hSet(userKey, { played: '0' });
+  }
+  await redis.hDel(KEYS.plays(day), [userId]);
+  await redis.del(shareLockKey(day, userId));
+  await redis.hSet(userKey, { onboarded: '0' });
+  const n = await readListeners(redis, day);
+  info(deps, `dev reset ok day=${day} n=${n} onair=${wasOnAir}`);
+  return { status: 'reset', day, n, wasOnAir };
 };

@@ -4,7 +4,9 @@ import {
   BIN_W,
   DIAL_PAD,
   DIAL_W,
+  GUESS_START_GAP,
   binX,
+  guessStart,
   knobAngle,
   pctOf,
   posFromClientX,
@@ -12,7 +14,7 @@ import {
   valueForKey,
   xOf,
 } from './dial.ts';
-import { formatFm, readout } from '../../shared/scoring.ts';
+import { CENTER, formatFm, readout } from '../../shared/scoring.ts';
 
 describe('dial geometry', () => {
   test('ends and centre map onto the padded band', () => {
@@ -132,5 +134,28 @@ describe('knobAngle', () => {
     assert.equal(knobAngle(100), 0);
     assert.equal(knobAngle(200), 135);
     assert.equal(knobAngle(-20), -135);
+  });
+});
+
+describe('guessStart (step 2 needle never starts on the YOU pin)', () => {
+  test('far from the centre → the centre', () => {
+    assert.equal(guessStart(0), CENTER);
+    assert.equal(guessStart(200), CENTER);
+    assert.equal(guessStart(60), CENTER);
+    assert.equal(guessStart(140), CENTER);
+  });
+  test('near the centre → 4 MHz away on the other side', () => {
+    assert.equal(guessStart(100), 60);
+    assert.equal(guessStart(120), 80);
+    assert.equal(guessStart(139), 99);
+    assert.equal(guessStart(99), 139);
+    assert.equal(guessStart(61), 101);
+  });
+  test('always ≥ 4 MHz from the opinion and on the band', () => {
+    for (let p = 0; p <= 200; p++) {
+      const s = guessStart(p);
+      assert.ok(Math.abs(s - p) >= GUESS_START_GAP, `opinion ${p} → ${s}`);
+      assert.ok(s >= 0 && s <= 200);
+    }
   });
 });

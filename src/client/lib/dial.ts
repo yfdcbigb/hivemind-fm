@@ -84,3 +84,18 @@ export const binX = (i: number): number => DIAL_PAD + i * BIN_W;
 
 /** Tuning-knob rotation in degrees for a grid position: −135° at 88.0, +135° at 108.0. */
 export const knobAngle = (p: number): number => -135 + (clampGrid(p) / GRID_MAX) * 270;
+
+/** Minimum distance (grid units = 0.1 MHz) between the step-2 needle start and the YOU pin. */
+export const GUESS_START_GAP = 40;
+
+/**
+ * Where the red "your guess" needle starts in step 2 (M2-C). Never on top of
+ * the blue YOU pin, so it is obvious there is something to drag: the centre,
+ * or, when the opinion is within 4 MHz of the centre, 4 MHz from the opinion
+ * on the other side of it (towards and past the centre).
+ */
+export const guessStart = (opinion: number): number => {
+  const p = clampGrid(opinion);
+  if (Math.abs(p - CENTER) >= GUESS_START_GAP) return CENTER;
+  return p >= CENTER ? p - GUESS_START_GAP : p + GUESS_START_GAP;
+};

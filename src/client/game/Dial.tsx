@@ -14,8 +14,10 @@ type DialProps = {
   sweep?: boolean;
   /** Listener pins (every real take) while n < 20. */
   pins?: readonly number[] | null;
-  /** First-touch hint: a hand slides along the band twice (take mode). */
+  /** Pointing hand on the needle (take: slides along the band; call: presses on the needle). */
   hint?: boolean;
+  /** The needle wiggles until it is first moved (M2-C: "there is something to drag"). */
+  wiggle?: boolean;
   /** Called with the new grid value while dragging / on keys. */
   onChange?: ((p: number) => void) | undefined;
   /** Pointer drag starts / ends (the static bed plays while dragging the call). */
@@ -94,8 +96,8 @@ const Pill = ({ l }: { l: DialLabel }) => {
 };
 
 /** Pointing hand for the first-touch hint (fingertip at 0,0). */
-const Hand = () => (
-  <g className="hand">
+const Hand = ({ press = false }: { press?: boolean }) => (
+  <g className={press ? 'hand press' : 'hand'}>
     <path
       d="M-2 0v-0a2.6 2.6 0 0 1 5.2 0v8.5h2.6a3 3 0 0 1 3 3v5a6.5 6.5 0 0 1-6.5 6.5h-1.6a6.5 6.5 0 0 1-5.8-3.6l-3.6-6.4a2.2 2.2 0 0 1 3.7-2.3l3 3.2z"
       transform="translate(0 2)"
@@ -112,8 +114,9 @@ const Hand = () => (
  * tap anywhere on it; arrows ±0.1 MHz, Shift/PageUp/PageDown ±1.0, Home/End.
  * `touch-action: none` is applied only while the dial is interactive.
  *
- * Markers: CROWD (amber) hangs above the band; YOUR CALL (red) and YOUR TAKE
- * (blue) hang below it. Label lanes and sides come from `dialLabels`.
+ * Markers: CROWD (amber) hangs above the band; YOUR GUESS (red) and YOU
+ * (blue) hang below it. While guessing, the YOUR GUESS pill rides on the red
+ * needle above the band. Label lanes and sides come from `dialLabels`.
  */
 export const Dial = ({
   mode,
@@ -123,6 +126,7 @@ export const Dial = ({
   sweep = false,
   pins = null,
   hint = false,
+  wiggle = false,
   onChange,
   onDragStart,
   onDragEnd,
@@ -149,6 +153,7 @@ export const Dial = ({
   const label = (kind: DialLabel['kind']): DialLabel | undefined => labels.find((l) => l.kind === kind);
   const crowdLabel = label('crowd');
   const callLabel = label('call');
+  const callPill = labels.find((l) => l.kind === 'call' && l.region === 'above');
   const takeLabel = label('take');
   const crowdAt = t === null ? null : sweep ? t : call;
 
@@ -228,7 +233,9 @@ export const Dial = ({
       {/* the needle: blue while choosing your take, red for the crowd call */}
       {(mode === 'take' || mode === 'static') && (
         <g className="marker instant" style={shift(xOf(take))}>
-          <Needle y1={3} y2={H - 4} color={mode === 'take' ? 'var(--take)' : 'var(--needle)'} />
+          <g className={wiggle && mode === 'take' ? 'wiggle' : undefined}>
+            <Needle y1={3} y2={H - 4} color={mode === 'take' ? 'var(--take)' : 'var(--needle)'} />
+          </g>
           {hint && (
             <g transform={`translate(0 ${BAND_Y + 12})`}>
               <Hand />
@@ -236,15 +243,18 @@ export const Dial = ({
           )}
         </g>
       )}
-      {mode === 'call' && callLabel && (
+      {mode === 'call' && callPill && (
         <g className="marker instant" style={shift(xOf(call))}>
-          <Needle y1={3} y2={BELOW_TOP + PILL_H} color="var(--needle)" />
-          {/* above the band, pointing down, so it never covers the YOUR TAKE pill */}
-          {hint && (
-            <g transform={`translate(0 ${BAND_Y - 4}) rotate(180)`}>
-              <Hand />
-            </g>
-          )}
+          <g className={wiggle ? 'wiggle' : undefined}>
+            <Needle y1={poleEnd(callPill)} y2={BELOW_TOP + PILL_H} color="var(--needle)" />
+            <Pill l={callPill} />
+            {/* on the needle, just under the band, pressing on it (the start is ≥ 4 MHz from YOU) */}
+            {hint && (
+              <g transform={`translate(0 ${BAND_Y + 6})`}>
+                <Hand press />
+              </g>
+            )}
+          </g>
         </g>
       )}
       {mode === 'reveal' && callLabel && (

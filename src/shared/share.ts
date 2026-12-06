@@ -1,7 +1,8 @@
 /**
  * Share text for the reply under the pinned comment (design §6.5, §7.3 /api/share).
  */
-import { barsText, formatFm, leanText } from './scoring.ts';
+import { bandLabel, leanPlain } from './copy.ts';
+import { band, barsText, formatFm } from './scoring.ts';
 
 export const WHY_MAX = 140;
 
@@ -42,21 +43,26 @@ export type ShareInput = {
   why: string;
 };
 
+/** LIVE / FINAL / REPLAY in plain words for the share text. */
+export const statusPlain = (label: string): string =>
+  label === 'FINAL' ? 'final' : label === 'REPLAY' ? 'practice, not scored' : 'so far';
+
 /** The user-voice reply (posted with runAs USER). Reddit needs blank lines between paragraphs. */
 export const shareText = (s: ShareInput): string => {
   const lines = [
     `📻 HIVEMIND FM #${s.day} · ${s.subject}`,
-    `My take: ${formatFm(s.take)} FM (${leanText(s.take, s.poleA, s.poleB)})`,
-    `Crowd call: >!${formatFm(s.call)} FM → ${s.points} pts (${s.statusLabel})!<`,
+    `My opinion: ${formatFm(s.take)} (${leanPlain(s.take, s.poleA, s.poleB)})`,
+    `My guess for the crowd: >!${formatFm(s.call)} → ${s.points} pts, ${bandLabel(band(s.points))} (${statusPlain(s.statusLabel)})!<`,
     s.streak > 0
       ? `${barsText(s.bars)} · 🔥 ${s.streak}-day streak`
       : barsText(s.bars),
   ];
   if (s.why) lines.push(`"${s.why}"`);
+  lines.push('Can you read the room? Play in the post above.');
   return lines.join('\n\n');
 };
 
 /** App-account fallback: structured text only, never user free text (§7.3 step 4). */
 export const appShareText = (username: string, s: ShareInput): string =>
-  `u/${username} tuned in: take ${formatFm(s.take)} FM (${leanText(s.take, s.poleA, s.poleB)}) · >!${s.points} pts!<` +
+  `u/${username} played: opinion ${formatFm(s.take)} (${leanPlain(s.take, s.poleA, s.poleB)}) · guess for the crowd >!${s.points} pts!<` +
   (s.streak > 0 ? ` · 🔥${s.streak}` : '');

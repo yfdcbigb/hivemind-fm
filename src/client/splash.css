@@ -102,17 +102,125 @@ body {
   stroke-width: 6;
   stroke-linecap: round;
 }
-.mark.sway,
-.mark-outline.sway {
-  animation: sway 3s ease-in-out infinite alternate;
+/* ---------- M2-C goal line ---------- */
+.goal {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: 26px;
+  line-height: 1.1;
+  margin-top: 2px;
 }
-/* ±0.3 MHz idle sway (§5.5); 1 grid unit = 1.32 SVG units. */
-@keyframes sway {
-  from {
-    transform: translateX(-4px);
+.goal-sub {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+  margin-top: -4px;
+}
+
+/* ---------- ~3 s demo on the dial (CSS/SVG only) ---------- */
+.splash-dial:not(.demo) .demo-only {
+  display: none;
+}
+.demo-bars rect {
+  fill: var(--signal);
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+.demo-label {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: 9px;
+  fill: var(--ink);
+  stroke: var(--face);
+  stroke-width: 3px;
+  paint-order: stroke;
+}
+.demo-label.end {
+  text-anchor: end;
+}
+.demo-score rect {
+  fill: var(--ink);
+}
+.demo-score text {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: 14px;
+  fill: var(--signal);
+  text-anchor: middle;
+}
+/* The markup is the final frame; motion only when the player allows it. */
+@media (prefers-reduced-motion: no-preference) {
+  .demo .demo-guess {
+    animation: demo-guess 3.2s ease-in-out infinite;
   }
-  to {
-    transform: translateX(4px);
+  .demo .demo-bars {
+    transform-box: fill-box;
+    transform-origin: bottom;
+    animation: demo-bars 3.2s ease-out infinite;
+  }
+  .demo .demo-crowd {
+    animation: demo-fade 3.2s linear infinite;
+  }
+  .demo .demo-score {
+    animation: demo-fade 3.2s linear infinite;
+  }
+  .demo .demo-score rect,
+  .demo .demo-score text {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: demo-pop 3.2s ease-out infinite;
+  }
+}
+/* 0–30 %: the guess needle slides in from 94.0; 30–50 %: bars rise;
+   50–58 %: crowd marker; 60–70 %: score pops; 92–100 %: reset. */
+@keyframes demo-guess {
+  0% {
+    transform: translateX(-89px);
+  }
+  30%,
+  100% {
+    transform: translateX(0);
+  }
+}
+@keyframes demo-bars {
+  0%,
+  30% {
+    transform: scaleY(0);
+  }
+  50%,
+  92% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleY(1);
+    opacity: 0;
+  }
+}
+@keyframes demo-fade {
+  0%,
+  50% {
+    opacity: 0;
+  }
+  58%,
+  92% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes demo-pop {
+  0%,
+  58% {
+    transform: scale(0);
+  }
+  66% {
+    transform: scale(1.25);
+  }
+  72%,
+  100% {
+    transform: scale(1);
   }
 }
 .splash-line {
@@ -159,7 +267,27 @@ body {
   overflow: hidden;
 }
 
-/* Short inline frames: drop the decorative foot first. */
+/* Short inline frames: drop the decorative foot first, then secondary lines. */
+@media (max-height: 560px) {
+  .splash .cabinet-foot,
+  .splash-header {
+    display: none;
+  }
+  .splash-cab {
+    gap: 6px;
+  }
+  .goal {
+    font-size: 23px;
+  }
+  .goal-sub {
+    font-size: 14px;
+  }
+}
+@media (max-height: 500px) {
+  #yesterday {
+    display: none !important;
+  }
+}
 @media (max-height: 470px) {
   .splash .cabinet-foot {
     display: none;
