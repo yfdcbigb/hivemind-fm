@@ -8,13 +8,17 @@ Stack: [Devvit](https://developers.reddit.com/) Web, [Vite](https://vite.dev/), 
 
 - `npm run build`: builds the client (`dist/client`) and server (`dist/server`)
 - `npm run test:types` · `npm run lint` · `npm run test:unit`
-- `npm run dev:test`: playtest with the **dev** config, `devvit playtest --config devvit.dev.json` (see below)
+- `npm run playtest`: playtest on r/hivemind_fm_dev (see below)
 - `npm run deploy`: type-check, lint and upload a new version
 - `npm run launch`: deploy + publish for review
 - `npm run login`: log the CLI into Reddit
 
-## Two configs
+## Playtest
 
-- `devvit.json` is the **production** config: game, settlement crons, mod menus (post today, queue a broadcast, close day). No dev items.
-- `devvit.dev.json` is a full copy of `devvit.json` plus the post menu item **Hivemind FM (dev): reset my play** and `dev.subreddit`. Use it only for playtests (`npm run dev:test`). The reset route also refuses anyone who is not a moderator of the subreddit. Keep both files in sync.
-- Before the final deploy, delete `devvit.dev.json`, the `dev:test` script and the dev reset code (recommended; see `../docs/platform-spike.md`, Session C1).
+`npm run playtest` is the only way to playtest. It runs `devvit playtest` with the single `devvit.json`. The subreddit comes from `dev.subreddit` (`hivemind_fm_dev`) in that file.
+
+- `dev.subreddit` is read only by the CLI in dev mode (`getSubreddit('Dev')`). It does not change what gets installed in production or where.
+- Because `dev.subreddit` is set, neither `devvit playtest` nor `devvit upload` writes to `devvit.json`. Without it, both create a default playtest subreddit and write its name into the file.
+- `DEVVIT_SUBREDDIT` in the environment or `.env` overrides it. Leave that unset.
+
+There is no dev-only config or menu item (the "reset my play" helper was removed in Session C2). To replay a day, use a new day or a fresh test account.

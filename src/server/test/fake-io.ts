@@ -14,8 +14,6 @@ export class FakeIO implements RedditIO {
   failUser = false;
   failApp = false;
   failSubscribe = false;
-  /** Usernames that count as moderators of every subreddit (dev reset guard). */
-  moderators = new Set<string>();
   private seq = 0;
 
   private nextId(prefix: string): string {
@@ -53,10 +51,6 @@ export class FakeIO implements RedditIO {
   async subscribeToCurrentSubreddit(): Promise<void> {
     if (this.failSubscribe) throw new Error('SUBSCRIBE_TO_SUBREDDIT not granted');
     this.calls.push({ kind: 'subscribe' });
-  }
-
-  async isModerator(_subredditName: string, username: string): Promise<boolean> {
-    return this.moderators.has(username);
   }
 
   count(kind: IoCall['kind']): number {

@@ -87,6 +87,7 @@ export class FakeRedis implements RedisLike {
     return Object.fromEntries(this.hashes.get(key) ?? []);
   }
 
+  /** Test-only helper (not in RedisLike; the game never deletes hash fields). */
   async hDel(key: string, fields: string[]): Promise<number> {
     const h = this.hashes.get(key);
     if (!h) return 0;

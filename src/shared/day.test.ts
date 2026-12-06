@@ -129,7 +129,7 @@ describe('§3.6 streak', () => {
     assert.deepEqual(playDays([-2, -1, 0]), { streak: 3, maxStreak: 3, lastDay: 0 });
   });
 
-  test('same-day replay (dev reset) keeps the streak but never shows 0', () => {
+  test('a second on-air play on the same day (defensive) keeps the streak, never 0', () => {
     assert.deepEqual(applyOnAirPlay({ streak: 0, maxStreak: 0, lastDay: 0 }, 0), {
       streak: 1,
       maxStreak: 1,

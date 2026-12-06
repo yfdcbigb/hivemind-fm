@@ -42,7 +42,7 @@ describe('isFirstPlay (§6.2, server flag is authoritative)', () => {
     assert.equal(isFirstPlay(init({ mode: 'loggedOut', user: null })), false);
     assert.equal(isFirstPlay(init({ mode: 'notBroadcast' })), false);
   });
-  test('after the dev reset (onboarded cleared, played before) → tutorial again', () => {
+  test('the server flag decides: onboarded false with earlier plays → tutorial', () => {
     assert.equal(isFirstPlay(init({ user: { ...user, played: 3, onboarded: false } })), true);
   });
 });

@@ -56,11 +56,4 @@ export const redditIO: RedditIO = {
 
   // Runs as the user by default; needs permissions.reddit.asUser SUBSCRIBE_TO_SUBREDDIT.
   subscribeToCurrentSubreddit: () => reddit.subscribeToCurrentSubreddit(),
-
-  // The `username` filter makes this a one-user lookup, not a full mod list.
-  async isModerator(subredditName, username) {
-    const mods = await reddit.getModerators({ subredditName, username, limit: 1 }).all();
-    const wanted = username.toLowerCase();
-    return mods.some((m) => m.username.toLowerCase() === wanted);
-  },
 };

@@ -3,8 +3,7 @@ import type { MenuItemRequest, UiResponse } from '@devvit/web/shared';
 import { broadcastNo, dayNumber } from '../../shared/day';
 import { formatFm } from '../../shared/scoring';
 import { closeDay, ensureDay, errorText } from '../core/days';
-import { currentViewer, realDeps } from '../core/deps';
-import { devResetPlay } from '../core/game';
+import { realDeps } from '../core/deps';
 import { dayForPost, readBroadcastNo, readFirstDay } from '../core/store';
 
 export const menu = new Hono();
@@ -84,41 +83,5 @@ menu.post('/close-day', async (c) => {
   } catch (error) {
     console.error('[hfm] close-day failed', error);
     return c.json<UiResponse>({ showToast: `Close day failed: ${errorText(error)}` });
-  }
-});
-
-// ---------- DEV ONLY (M2-C, C1): registered in devvit.dev.json only ----------
-
-/**
- * DEV ONLY — "Hivemind FM (dev): reset my play". Lets a moderator replay the
- * flow on the same playtest post. The menu item is only in `devvit.dev.json`
- * (`npm run dev:test`); the production `devvit.json` does not register it,
- * and `devResetPlay` refuses anyone who is not a moderator of the subreddit.
- * See docs/platform-spike.md (C1) for the final-cleanup note.
- */
-menu.post('/dev-reset-play', async (c) => {
-  const deps = realDeps();
-  try {
-    const req = await c.req.json<MenuItemRequest>();
-    const r = await devResetPlay(deps, currentViewer(), req.targetId);
-    const no = 'day' in r ? await readBroadcastNo(deps.redis, r.day) : 0;
-    const text =
-      r.status === 'reset'
-        ? `Dev: your play on #${no} was removed${r.wasOnAir ? ` (vote taken out, ${r.n} left)` : ''}. Reopen the post to play again.`
-        : r.status === 'none'
-          ? `Dev: you have no play on #${no}`
-          : r.status === 'closed'
-            ? `Dev: #${no} is closed; reset only works on a live day`
-            : r.status === 'loggedOut'
-              ? 'Dev: log in first'
-              : r.status === 'notModerator'
-                ? 'Dev: moderators only'
-                : 'Dev: this post is not a Hivemind FM broadcast';
-    return c.json<UiResponse>({
-      showToast: { text, appearance: r.status === 'reset' ? 'success' : 'neutral' },
-    });
-  } catch (error) {
-    console.error('[hfm] dev reset failed', error);
-    return c.json<UiResponse>({ showToast: `Dev reset failed: ${errorText(error)}` });
   }
 });

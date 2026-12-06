@@ -4,7 +4,6 @@ import { harness, type Harness } from '../test/harness.ts';
 import { closeDay, ensureDay } from './days.ts';
 import {
   buildPlayResult,
-  devResetPlay,
   getInit,
   getLogbook,
   getSignal,
@@ -26,14 +25,6 @@ const setupDay = async (h: Harness, day: number) => {
   const rec = await readDay(h.redis, day);
   assert.ok(rec?.postId);
   return rec.postId;
-};
-
-const DEV_SUB = 'hivemind_fm_dev';
-
-/** Dev reset as a moderator of the dev subreddit (C1: moderators only). */
-const devReset = (h: Harness, v: { userId: string | undefined; username: string | undefined }, postId: string) => {
-  if (v.username) h.io.moderators.add(v.username);
-  return devResetPlay(h, { ...v, subredditName: DEV_SUB }, postId);
 };
 
 const okValue = <T>(r: { ok: true; value: T } | { ok: false; message: string }): T => {
@@ -542,99 +533,6 @@ describe('server logs (M2-C observability)', () => {
   });
 });
 
-describe('DEV ONLY: devResetPlay (devvit.dev.json only, moderators only)', () => {
-  test('C1: refused unless the invoking user moderates the subreddit', async () => {
-    const h = harness(3);
-    const postId = await setupDay(h, 3);
-    okValue(await submitPlay(h, alice, postId, { take: 150, call: 140 }));
-    assert.deepEqual(await devResetPlay(h, { ...alice, subredditName: DEV_SUB }, postId), {
-      status: 'notModerator',
-    });
-    assert.deepEqual(await devResetPlay(h, { ...alice, subredditName: undefined }, postId), {
-      status: 'notModerator',
-    });
-    h.io.moderators.add('bob');
-    assert.deepEqual(await devResetPlay(h, { ...alice, subredditName: DEV_SUB }, postId), {
-      status: 'notModerator',
-    });
-    // the play is untouched
-    assert.ok(await readPlay(h.redis, 3, 't2_alice'));
-    assert.equal((await devReset(h, alice, postId)).status, 'reset');
-  });
-
-  test('removes the play and the vote from the aggregates; the replay counts again', async () => {
-    const h = harness(3);
-    const postId = await setupDay(h, 3);
-    okValue(await submitPlay(h, bob, postId, { take: 120, call: 120 }));
-    const before = okValue(await submitPlay(h, alice, postId, { take: 134, call: 130 }));
-    assert.equal(before.n, 2);
-    assert.equal(h.redis.hashes.get(KEYS.takes(3))?.get('134'), '1');
-
-    const r = await devReset(h, alice, postId);
-    assert.deepEqual(r, { status: 'reset', day: 3, n: 1, wasOnAir: true });
-    assert.equal(await readPlay(h.redis, 3, alice.userId), null);
-    assert.equal(h.redis.hashes.get(KEYS.takes(3))?.has('134'), false);
-    assert.equal(h.redis.hashes.get(KEYS.takes(3))?.get('120'), '1');
-    const u = await readUser(h.redis, alice.userId);
-    assert.equal(u.played, 0);
-    assert.equal(u.onboarded, false);
-    assert.equal(u.streak, 1);
-
-    const init = await getInit(h, alice, postId);
-    assert.equal(init.play, null);
-    assert.equal(init.listeners, 1);
-    assert.equal(init.user?.onboarded, false);
-
-    // The histogram / T now only contain bob's vote …
-    const sig = okValue(await getSignal(h, bob, postId));
-    assert.equal(sig.n, 1);
-    assert.equal(sig.hist.reduce((a, b) => a + b.real, 0), 1);
-
-    // … and alice can play again; she is counted exactly once.
-    const again = okValue(await submitPlay(h, alice, postId, { take: 60, call: 80 }));
-    assert.equal(again.alreadyPlayed, false);
-    assert.equal(again.n, 2);
-    assert.equal(again.streak, 1);
-    assert.equal((await readUser(h.redis, alice.userId)).played, 1);
-    assert.equal(h.redis.hashes.get(KEYS.takes(3))?.get('60'), '1');
-  });
-
-  test('shared votes on the same take only lose one count', async () => {
-    const h = harness(3);
-    const postId = await setupDay(h, 3);
-    okValue(await submitPlay(h, bob, postId, { take: 134, call: 120 }));
-    okValue(await submitPlay(h, alice, postId, { take: 134, call: 130 }));
-    await devReset(h, alice, postId);
-    assert.equal(h.redis.hashes.get(KEYS.takes(3))?.get('134'), '1');
-    assert.equal(await h.redis.get(KEYS.n(3)), '1');
-  });
-
-  test('no play / not a broadcast / logged out / closed on-air day are refused', async () => {
-    const h = harness(3);
-    const postId = await setupDay(h, 3);
-    assert.deepEqual(await devReset(h, alice, postId), { status: 'none', day: 3 });
-    assert.deepEqual(await devReset(h, alice, 't3_nope'), { status: 'notBroadcast' });
-    assert.deepEqual(await devReset(h, anon, postId), { status: 'loggedOut' });
-    okValue(await submitPlay(h, alice, postId, { take: 134, call: 130 }));
-    await closeDay(h, 3, { force: true });
-    assert.deepEqual(await devReset(h, alice, postId), { status: 'closed', day: 3 });
-    assert.ok(await readPlay(h.redis, 3, alice.userId));
-  });
-
-  test('a replay (not counted) is removed without touching the aggregates', async () => {
-    const h = harness(3);
-    const postId = await setupDay(h, 3);
-    okValue(await submitPlay(h, bob, postId, { take: 120, call: 120 }));
-    await closeDay(h, 3, { force: true });
-    const rp = okValue(await submitPlay(h, alice, postId, { take: 150, call: 150 }));
-    assert.equal(rp.mode, 'replay');
-    const r = await devReset(h, alice, postId);
-    assert.deepEqual(r, { status: 'reset', day: 3, n: 1, wasOnAir: false });
-    assert.equal(await readPlay(h.redis, 3, alice.userId), null);
-    assert.equal(await h.redis.get(KEYS.n(3)), '1');
-  });
-});
-
 describe('V3-B stage 2: guesses layer, final standing', () => {
   const players = (n: number) =>
     Array.from({ length: n }, (_, i) => ({ userId: `t2_p${i}`, username: `p${i}` }));
@@ -670,18 +568,6 @@ describe('V3-B stage 2: guesses layer, final standing', () => {
     assert.equal(rp.mode, 'replay');
     assert.equal(h.redis.hashes.get(KEYS.calls(3))?.has('60'), false);
     assert.equal(h.redis.hashes.get(KEYS.calls(3))?.get('120'), '1');
-  });
-
-  test('#9 dev reset removes the guess too (field deleted at 0)', async () => {
-    const h = harness(3);
-    const postId = await setupDay(h, 3);
-    okValue(await submitPlay(h, bob, postId, { take: 120, call: 140 }));
-    okValue(await submitPlay(h, alice, postId, { take: 134, call: 140 }));
-    assert.equal(h.redis.hashes.get(KEYS.calls(3))?.get('140'), '2');
-    await devReset(h, alice, postId);
-    assert.equal(h.redis.hashes.get(KEYS.calls(3))?.get('140'), '1');
-    await devReset(h, bob, postId);
-    assert.equal(h.redis.hashes.get(KEYS.calls(3))?.has('140'), false);
   });
 
   test('#8 closeDay stores final counts; init gives yesterday standing (on-air only)', async () => {

@@ -106,7 +106,7 @@ export const EMPTY_STREAK: StreakState = { streak: 0, maxStreak: 0, lastDay: nul
 /**
  * Streak update for an on-air play on day N (§3.6). The play counts at once:
  * the streak goes up on submit and settlement never changes it. A second
- * on-air play on the same day (dev reset) keeps the streak, but at least 1.
+ * on-air play on the same day (defensive; submit allows one) keeps the streak, at least 1.
  */
 export const applyOnAirPlay = (s: StreakState, day: number): StreakState => {
   let streak: number;
