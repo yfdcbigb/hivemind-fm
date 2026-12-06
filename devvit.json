@@ -1,12 +1,12 @@
 {
   "$schema": "https://developers.reddit.com/schema/config-file.v1.json",
-  "name": "<% name %>",
+  "name": "hivemind-fm",
   "post": {
     "dir": "dist/client",
     "entrypoints": {
       "default": {
-        "inline": true,
-        "entry": "splash.html"
+        "entry": "splash.html",
+        "height": "tall"
       },
       "game": {
         "entry": "game.html"
@@ -17,26 +17,65 @@
     "dir": "dist/server",
     "entry": "index.cjs"
   },
+  "permissions": {
+    "redis": true,
+    "reddit": {
+      "enable": true,
+      "scope": "user",
+      "asUser": ["SUBMIT_COMMENT", "SUBSCRIBE_TO_SUBREDDIT"]
+    }
+  },
+  "scheduler": {
+    "tasks": {
+      "daily-broadcast": {
+        "endpoint": "/internal/scheduler/daily-broadcast",
+        "cron": "0 0 * * *"
+      },
+      "ensure": {
+        "endpoint": "/internal/scheduler/ensure",
+        "cron": "*/5 * * * *"
+      }
+    }
+  },
   "menu": {
     "items": [
       {
+        "label": "Hivemind FM: spike test",
+        "description": "Create post + pinned app comment (platform spike)",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/spike-test"
+      },
+      {
         "label": "Create a new post",
-        "description": "<% name %>",
+        "description": "hivemind-fm",
         "location": "subreddit",
         "forUserType": "moderator",
         "endpoint": "/internal/menu/post-create"
       },
       {
-        "label": "Example form",
-        "description": "Show a simple form",
+        "label": "Hivemind FM: post today's broadcast",
         "location": "subreddit",
         "forUserType": "moderator",
-        "endpoint": "/internal/menu/example-form"
+        "endpoint": "/internal/menu/post-today"
+      },
+      {
+        "label": "Hivemind FM: queue a broadcast",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/queue-broadcast"
+      },
+      {
+        "label": "Hivemind FM: close day & rescore now",
+        "location": "post",
+        "forUserType": "moderator",
+        "postFilter": "currentApp",
+        "endpoint": "/internal/menu/close-day"
       }
     ]
   },
   "forms": {
-    "exampleForm": "/internal/form/example-submit"
+    "queueBroadcast": "/internal/form/queue-broadcast-submit"
   },
   "triggers": {
     "onAppInstall": "/internal/triggers/on-app-install"
