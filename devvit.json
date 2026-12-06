@@ -83,5 +83,8 @@
   "scripts": {
     "dev": "vite build --watch",
     "build": "vite build"
+  },
+  "dev": {
+    "subreddit": "hivemind_fm_dev"
   }
 }
