@@ -47,10 +47,11 @@ describe('bank filter rules', () => {
     assert.deepEqual(entryProblems({ ...base, priorMean: 80, priorSd: 28 }), []);
   });
 
-  test('length limits: subject 40, poles 18 except the documented long pole', () => {
+  test('length limits: subject 40, poles 18, no exceptions (C1)', () => {
     assert.equal(entryProblems({ ...base, subject: 'x'.repeat(41) }).length, 1);
     assert.equal(entryProblems({ ...base, poleB: 'Nineteen chars long' }).length, 1);
-    assert.deepEqual(entryProblems({ ...base, poleB: 'Avoiding the problem' }), []);
+    assert.equal(entryProblems({ ...base, poleB: 'Avoiding the problem' }).length, 1);
+    assert.deepEqual(entryProblems({ ...base, poleB: 'Declaration of war' }), []);
   });
 
   test('blocked topics and Reddit-themed prompts fail; the "declaration of war" idiom is allowed', () => {

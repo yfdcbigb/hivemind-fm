@@ -1,7 +1,6 @@
 /**
  * The ONLY module that calls the Reddit API for the game (design risk 6).
- * If the Devvit API drifts, fix it here. (The temporary platform-spike code in
- * routes/menu.ts and routes/api.ts still calls `reddit` directly.)
+ * If the Devvit API drifts, fix it here.
  */
 import { reddit } from '@devvit/web/server';
 import { isT1, isT3 } from '@devvit/web/shared';
@@ -57,4 +56,11 @@ export const redditIO: RedditIO = {
 
   // Runs as the user by default; needs permissions.reddit.asUser SUBSCRIBE_TO_SUBREDDIT.
   subscribeToCurrentSubreddit: () => reddit.subscribeToCurrentSubreddit(),
+
+  // The `username` filter makes this a one-user lookup, not a full mod list.
+  async isModerator(subredditName, username) {
+    const mods = await reddit.getModerators({ subredditName, username, limit: 1 }).all();
+    const wanted = username.toLowerCase();
+    return mods.some((m) => m.username.toLowerCase() === wanted);
+  },
 };

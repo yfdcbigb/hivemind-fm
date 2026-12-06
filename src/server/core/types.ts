@@ -45,6 +45,8 @@ export type RedditIO = {
   replyAsUser(parentId: string, text: string): Promise<CreatedComment>;
   /** Subscribe the requesting user to the installed subreddit (runs as USER). */
   subscribeToCurrentSubreddit(): Promise<void>;
+  /** Is `username` a moderator of `subredditName`? (dev reset guard, C1) */
+  isModerator(subredditName: string, username: string): Promise<boolean>;
 };
 
 export type Deps = {

@@ -75,6 +75,15 @@ export const bandSting = (band: Band): Sting => {
   }
 };
 
+/**
+ * C1: haptics are separate from the sound mute. They follow the device: on
+ * only where `navigator.vibrate` exists (Android browsers; iOS has none),
+ * where the OS / browser may still ignore them, and off under
+ * `prefers-reduced-motion`. No in-game toggle.
+ */
+export const hapticsEnabled = (o: { canVibrate: boolean; reducedMotion: boolean }): boolean =>
+  o.canVibrate && !o.reducedMotion;
+
 /** Vibration patterns (ms). Only LOCKED ON buzzes on the reveal besides lock-in. */
 export const HAPTICS = {
   detent: 6,

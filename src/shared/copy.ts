@@ -44,11 +44,12 @@ export const realPlayers = (n: number): string => `${n} real ${n === 1 ? 'player
 export const housePct = (n: number): number => Math.round(houseWeight(n) * 100);
 
 /**
- * Honest line with the real numbers, shown while the crowd value is an estimate:
- * `1 real player · house estimate 91% of weight`. Null once n ≥ 20.
+ * Honest line with the real numbers, shown under the chart header while the
+ * crowd value is an estimate (C1 compact legend):
+ * `1 real player + house estimate 91%`. Null once n ≥ 20.
  */
 export const estimateLine = (n: number): string | null =>
-  isEstimate(n) ? `${realPlayers(n)} · house estimate ${housePct(n)}% of weight` : null;
+  isEstimate(n) ? `${realPlayers(n)} + house estimate ${housePct(n)}%` : null;
 
 /**
  * Where the crowd value stands, lower-case, for use inside a sentence:

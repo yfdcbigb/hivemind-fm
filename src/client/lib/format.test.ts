@@ -5,6 +5,8 @@ import { closesAtMs, dayStartMs } from '../../shared/day.ts';
 import {
   absoluteUrl,
   chartHeader,
+  chartHelp,
+  chartSubline,
   chartHeights,
   formulaLine,
   lamps,
@@ -52,6 +54,7 @@ const play = (over: Partial<PlayResult> = {}): PlayResult => ({
   guesses: null,
   pins: null,
   percentile: 0.64,
+  side: { others: 29, stronger: 10, tied: 1, sameSide: 20 },
   streak: 4,
   alreadyPlayed: false,
   counted: true,
@@ -205,56 +208,136 @@ describe('status label and notes (§3.4)', () => {
   });
 });
 
-describe('contrarianLine (V3-B #6, from the §3.5 percentile)', () => {
-  test('pole B lean uses pct (20+ real players: "of players")', () => {
-    assert.equal(
-      contrarianLine(play(), 'Crime', 'Delicacy'),
-      'You call it "Delicacy" more strongly than 64% of players.'
-    );
+describe('contrarianLine (V3-B #6, C1 exact counts)', () => {
+  const side = (stronger: number, tied: number, sameSide: number, others: number) => ({ others, stronger, tied, sameSide });
+  const line = (over: Partial<PlayResult>) => contrarianLine(play(over), 'Crime', 'Delicacy');
+
+  test('20+ real players: percent of players, pole B lean', () => {
+    // 29 others: 18 milder, 1 tied, 10 stronger → (18 + 0.5) / 29 = 64%
+    assert.equal(line({ side: side(10, 1, 20, 29) }), 'You call it "Delicacy" more strongly than 64% of players.');
   });
-  test('pole A lean uses 1 − pct', () => {
+  test('20+ real players: pole A lean counts toward "Crime"', () => {
     assert.equal(
-      contrarianLine(play({ take: 40, percentile: 0.1 }), 'Crime', 'Delicacy'),
+      line({ take: 40, side: side(3, 0, 12, 29) }),
       'You call it "Crime" more strongly than 90% of players.'
     );
   });
   test('milder than most on your side: flipped, still true', () => {
+    assert.equal(line({ take: 160, side: side(19, 1, 25, 29) }), '67% of players call it "Delicacy" even more strongly than you.');
+  });
+  test('never "100% of" or "0% of": near-extremes clamp to 99% / 1%', () => {
+    // 299 others, 1 tied at your take, nobody stronger → the tie case, not a percent
+    assert.equal(line({ n: 300, side: side(0, 1, 200, 299) }), 'Nobody calls it "Delicacy" more strongly than you so far.');
+    // 1 stronger of 299 → 99.7% rounds to 100, shown as 99%
+    assert.equal(line({ n: 300, side: side(1, 0, 200, 299) }), 'You call it "Delicacy" more strongly than 99% of players.');
+    // 298 stronger, 1 milder → 0.3% milder, shown as "99% … even more strongly"
+    assert.equal(line({ n: 300, side: side(298, 0, 299, 299) }), '99% of players call it "Delicacy" even more strongly than you.');
+    for (const s of [side(0, 0, 10, 29), side(29, 0, 29, 29), side(1, 0, 29, 300), side(299, 0, 300, 300)]) {
+      for (const status of ['live', 'final'] as const) {
+        const text = line({ n: s.others + 1, side: s, status }) ?? '';
+        assert.doesNotMatch(text, /\b(100|0)% of/);
+      }
+    }
+  });
+  test('most extreme on your side: "than everyone else" (+ "so far" only while live)', () => {
+    assert.equal(line({ side: side(0, 0, 18, 29) }), 'You call it "Delicacy" more strongly than everyone else so far.');
     assert.equal(
-      contrarianLine(play({ take: 160, percentile: 0.3 }), 'Crime', 'Delicacy'),
-      '70% of players call it "Delicacy" even more strongly than you.'
+      line({ side: side(0, 0, 18, 29), status: 'final' }),
+      'You call it "Delicacy" more strongly than everyone else.'
+    );
+    assert.equal(
+      line({ take: 12, n: 9, side: side(0, 0, 3, 8) }),
+      'You call it "Crime" more strongly than everyone else so far.'
     );
   });
-  test('5–19 real players: names the small real count, never the house prior', () => {
+  test('least extreme on your side: "Everyone else … even more strongly"', () => {
     assert.equal(
-      contrarianLine(play({ n: 7, percentile: 0.67 }), 'Crime', 'Delicacy'),
-      'You call it "Delicacy" more strongly than 67% of the 6 other players so far.'
+      line({ take: 70, n: 9, side: side(8, 0, 8, 8) }),
+      'Everyone else so far calls it "Crime" even more strongly than you.'
     );
     assert.equal(
-      contrarianLine(play({ n: 7, percentile: 0.67, status: 'final' }), 'Crime', 'Delicacy'),
-      'You call it "Delicacy" more strongly than 67% of the 6 other players.'
+      line({ take: 70, n: 9, side: side(8, 0, 8, 8), status: 'final' }),
+      'Everyone else calls it "Crime" even more strongly than you.'
     );
-    // Replays are not in the histogram: everyone else is "other".
+  });
+  test('nobody else on your side: "the only one"', () => {
+    assert.equal(line({ take: 40, n: 12, side: side(0, 0, 0, 11) }), `You're the only one calling it "Crime" so far.`);
     assert.equal(
-      contrarianLine(play({ n: 7, percentile: 0.67, mode: 'replay', status: 'final' }), 'Crime', 'Delicacy'),
-      'You call it "Delicacy" more strongly than 67% of the 7 other players.'
+      line({ take: 40, n: 12, side: side(0, 0, 0, 11), status: 'final' }),
+      `You're the only one calling it "Crime".`
+    );
+  });
+  test('exactly one other player: "the other player"', () => {
+    assert.equal(line({ n: 2, side: side(0, 0, 1, 1) }), 'You call it "Delicacy" more strongly than the other player so far.');
+    assert.equal(
+      line({ n: 2, side: side(1, 0, 1, 1), status: 'final' }),
+      'The other player calls it "Delicacy" even more strongly than you.'
+    );
+    assert.equal(line({ n: 2, side: side(0, 1, 1, 1) }), 'You and the other player so far call it "Delicacy" equally strongly.');
+    assert.equal(line({ n: 2, side: side(0, 0, 0, 1) }), `You're the only one calling it "Delicacy" so far.`);
+  });
+  test('5–19 real players: real counts, never the house prior', () => {
+    assert.equal(
+      line({ n: 8, side: side(2, 0, 5, 7) }),
+      'You call it "Delicacy" more strongly than 5 of the 7 other players so far.'
+    );
+    assert.equal(
+      line({ n: 8, side: side(5, 0, 6, 7), status: 'final' }),
+      '5 of the 7 other players call it "Delicacy" even more strongly than you.'
+    );
+    assert.equal(
+      line({ n: 8, side: side(1, 5, 7, 7) }),
+      'You call it "Delicacy" more strongly than 1 of the 7 other players so far.'
+    );
+    // singular verb
+    assert.equal(
+      line({ n: 5, side: side(1, 3, 4, 4) }),
+      '1 of the 4 other players so far calls it "Delicacy" even more strongly than you.'
+    );
+    // replays are not in the histogram: everyone is "other", and never "so far"
+    assert.equal(
+      line({ n: 7, side: side(2, 0, 5, 7), mode: 'replay', status: 'final' }),
+      'You call it "Delicacy" more strongly than 5 of the 7 other players.'
     );
   });
   test('right in the middle → no line', () => {
     assert.equal(contrarianLine(play({ take: 102 }), 'A', 'B'), null);
   });
-  test('hidden below 5 real players (percentile null)', () => {
-    assert.equal(contrarianLine(play({ n: 3, percentile: null }), 'A', 'B'), null);
+  test('hidden below 5 real players (side null)', () => {
+    assert.equal(contrarianLine(play({ n: 3, side: null }), 'A', 'B'), null);
   });
 });
 
 describe('chart header and helpers (§6.4)', () => {
-  test('under 20 real players the header names the house estimate (EST.)', () => {
-    assert.equal(chartHeader({ n: 3 }), "EVERYONE'S OPINIONS + HOUSE ESTIMATE · EST. = the middle");
-    assert.equal(chartHeader({ n: 19 }), "EVERYONE'S OPINIONS + HOUSE ESTIMATE · EST. = the middle");
+  test('C1 compact header: EST. under 20 real players, CROWD from 20', () => {
+    assert.equal(chartHeader({ n: 3 }), "EVERYONE'S OPINIONS · EST. = middle");
+    assert.equal(chartHeader({ n: 19 }), "EVERYONE'S OPINIONS · EST. = middle");
+    assert.equal(chartHeader({ n: 20 }), "EVERYONE'S OPINIONS · CROWD = middle");
+    assert.equal(chartHeader({ n: 214 }), "EVERYONE'S OPINIONS · CROWD = middle");
   });
-  test('20+ real players: normal CROWD wording', () => {
-    assert.equal(chartHeader({ n: 20 }), "EVERYONE'S OPINIONS · 20 players · CROWD = the middle");
-    assert.equal(chartHeader({ n: 214 }), "EVERYONE'S OPINIONS · 214 players · CROWD = the middle");
+  test('C1 subline keeps the honesty info (real count + house weight) under 20', () => {
+    assert.equal(chartSubline(18), '18 real players + house estimate 36%');
+    assert.equal(chartSubline(1), '1 real player + house estimate 91%');
+    assert.equal(chartSubline(20), '20 players');
+    assert.equal(chartSubline(214), '214 players');
+  });
+  test('C1 both legend lines stay short (≤ 40 chars before the swatch)', () => {
+    for (const n of [0, 1, 7, 18, 19, 20, 214, 12345]) {
+      assert.ok(chartHeader({ n }).length <= 40, chartHeader({ n }));
+      assert.ok(chartSubline(n).length <= 40, chartSubline(n));
+    }
+  });
+  test('C1 "?" help: bars always; stripes while the house weight is ≥ 10 %; red outline with guesses', () => {
+    const tiny = chartHelp(3, false);
+    assert.equal(tiny.length, 2);
+    assert.match(tiny[0] ?? '', /^Bars = everyone's opinions\. EST\. = the middle/);
+    assert.match(tiny[1] ?? '', /^Striped bars = our starting guess \(house estimate, \d+% of the weight now\)/);
+    const mid = chartHelp(18, true);
+    assert.equal(mid.length, 3);
+    assert.equal(mid[2], 'Red outline = where players guessed the middle would be.');
+    const big = chartHelp(500, true);
+    assert.equal(big.length, 2);
+    assert.match(big[0] ?? '', /CROWD = the middle/);
   });
   test('singular player', () => {
     assert.equal(plural(1, 'player'), '1 player');
@@ -285,7 +368,7 @@ describe('chart header and helpers (§6.4)', () => {
       { real: 0, house: 10, guess: 80 },
     ]);
     assert.deepEqual(chartHeights(bins, 80, [2, 0]).map((h) => h.guess), [40, 0]);
-    assert.ok(GUESS_LEGEND.includes('guessed the crowd'));
+    assert.equal(GUESS_LEGEND, 'guesses');
   });
   test('lamps', () => {
     assert.deepEqual(lamps(3, 5), [true, true, true, false, false]);

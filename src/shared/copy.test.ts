@@ -81,9 +81,9 @@ describe('house estimate vs real players (V3-A P0-1)', () => {
     assert.equal(housePct(1), 91); // 10 / 11
     assert.equal(housePct(0), 100);
     assert.equal(housePct(10), 50);
-    assert.equal(estimateLine(1), '1 real player · house estimate 91% of weight');
-    assert.equal(estimateLine(6), '6 real players · house estimate 63% of weight');
-    assert.equal(estimateLine(0), '0 real players · house estimate 100% of weight');
+    assert.equal(estimateLine(1), '1 real player + house estimate 91%');
+    assert.equal(estimateLine(6), '6 real players + house estimate 63%');
+    assert.equal(estimateLine(0), '0 real players + house estimate 100%');
     assert.equal(estimateLine(20), null);
   });
   test('crowdIsAt phrases', () => {

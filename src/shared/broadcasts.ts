@@ -29,10 +29,10 @@ export const BANK: BroadcastBank = bankJson;
 export const LIMITS = {
   subject: 40,
   /**
-   * Design §4.1 says poles ≤ 18 chars but also lists "Avoiding the problem"
-   * (20 chars) as the longest pole that must fit. We accept 20.
+   * Design §4.1: poles ≤ 18 chars (C1: the one 20-char pole, "Avoiding the
+   * problem", became "Pure avoidance", so bank, queue form and filter agree).
    */
-  pole: 20,
+  pole: 18,
   question: 80,
   priorSdMin: 12,
   priorSdMax: 28,

@@ -1,7 +1,5 @@
 import { Hono } from 'hono';
 import type { TaskResponse } from '@devvit/web/server';
-import { redis } from '@devvit/web/server';
-import { SPIKE_KEYS, spikeLog } from '../core/spike';
 import { errorText, runDailyJobs } from '../core/days';
 import { realDeps } from '../core/deps';
 
@@ -31,16 +29,9 @@ const daily = async (source: string) => {
 /**
  * Catch-up cron: ensureDay(today) + closeDay(yesterday), both idempotent.
  * Every 30 min (devvit.json). A3 was confirmed on playtest (UTC, fires for the
- * unpublished app); the cheap spike log line + counter stay for
- * GET /api/spike/status.
+ * unpublished app).
  */
 scheduler.post('/ensure', async (c) => {
-  const now = new Date().toISOString();
-  const name = await readTask(c.req);
-  spikeLog(`ensure cron fired ${now}`, `task=${name}`);
-  const count = await redis.incrBy(SPIKE_KEYS.cronCount, 1);
-  await redis.set(SPIKE_KEYS.cronLast, now);
-  spikeLog('ensure cron count', count);
   await daily('ensure');
   return c.json<TaskResponse>({}, 200);
 });

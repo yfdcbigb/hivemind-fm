@@ -8,7 +8,6 @@ import {
   getInit,
   getLogbook,
   getSignal,
-  markOnboarded,
   parseSubmitBody,
   sharePlay,
   submitPlay,
@@ -27,6 +26,14 @@ const setupDay = async (h: Harness, day: number) => {
   const rec = await readDay(h.redis, day);
   assert.ok(rec?.postId);
   return rec.postId;
+};
+
+const DEV_SUB = 'hivemind_fm_dev';
+
+/** Dev reset as a moderator of the dev subreddit (C1: moderators only). */
+const devReset = (h: Harness, v: { userId: string | undefined; username: string | undefined }, postId: string) => {
+  if (v.username) h.io.moderators.add(v.username);
+  return devResetPlay(h, { ...v, subredditName: DEV_SUB }, postId);
 };
 
 const okValue = <T>(r: { ok: true; value: T } | { ok: false; message: string }): T => {
@@ -58,7 +65,7 @@ describe('POST /api/submit', () => {
     assert.ok(!r401.ok && r401.code === 401);
     const r400 = await submitPlay(h, alice, postId, { take: 'x' });
     assert.ok(!r400.ok && r400.code === 400);
-    const r404 = await submitPlay(h, alice, 't3_spike', { take: 1, call: 1 });
+    const r404 = await submitPlay(h, alice, 't3_other', { take: 1, call: 1 });
     assert.ok(!r404.ok && r404.code === 404);
   });
 
@@ -189,7 +196,7 @@ describe('POST /api/submit', () => {
 });
 
 describe('GET /api/init', () => {
-  test('not a broadcast post → notBroadcast (spike screens still get username)', async () => {
+  test('not a broadcast post → notBroadcast (username still filled in)', async () => {
     const h = harness(3);
     const init = await getInit(h, alice, 't3_whatever');
     assert.equal(init.mode, 'notBroadcast');
@@ -374,23 +381,13 @@ describe('GET /api/logbook', () => {
 });
 
 describe('onboarding flag (§6.2)', () => {
-  test('POST /api/onboarded sets it in the user hash; init reads it', async () => {
+  test('finishing a play marks the player onboarded; init reads it', async () => {
     const h = harness(3);
     const postId = await setupDay(h, 3);
-    assert.equal((await getInit(h, alice, postId)).user?.onboarded, false);
-    const r = okValue(await markOnboarded(h, alice));
-    assert.equal(r.onboarded, true);
-    assert.equal((await readUser(h.redis, 't2_alice')).onboarded, true);
-    assert.equal((await getInit(h, alice, postId)).user?.onboarded, true);
-    const r401 = await markOnboarded(h, anon);
-    assert.ok(!r401.ok && r401.code === 401);
-  });
-
-  test('finishing a play also marks the player onboarded', async () => {
-    const h = harness(3);
-    const postId = await setupDay(h, 3);
+    assert.equal((await getInit(h, bob, postId)).user?.onboarded, false);
     okValue(await submitPlay(h, bob, postId, { take: 100, call: 100 }));
     assert.equal((await readUser(h.redis, 't2_bob')).onboarded, true);
+    assert.equal((await getInit(h, bob, postId)).user?.onboarded, true);
   });
 });
 
@@ -545,7 +542,26 @@ describe('server logs (M2-C observability)', () => {
   });
 });
 
-describe('DEV ONLY: devResetPlay (remove before submission)', () => {
+describe('DEV ONLY: devResetPlay (devvit.dev.json only, moderators only)', () => {
+  test('C1: refused unless the invoking user moderates the subreddit', async () => {
+    const h = harness(3);
+    const postId = await setupDay(h, 3);
+    okValue(await submitPlay(h, alice, postId, { take: 150, call: 140 }));
+    assert.deepEqual(await devResetPlay(h, { ...alice, subredditName: DEV_SUB }, postId), {
+      status: 'notModerator',
+    });
+    assert.deepEqual(await devResetPlay(h, { ...alice, subredditName: undefined }, postId), {
+      status: 'notModerator',
+    });
+    h.io.moderators.add('bob');
+    assert.deepEqual(await devResetPlay(h, { ...alice, subredditName: DEV_SUB }, postId), {
+      status: 'notModerator',
+    });
+    // the play is untouched
+    assert.ok(await readPlay(h.redis, 3, 't2_alice'));
+    assert.equal((await devReset(h, alice, postId)).status, 'reset');
+  });
+
   test('removes the play and the vote from the aggregates; the replay counts again', async () => {
     const h = harness(3);
     const postId = await setupDay(h, 3);
@@ -554,7 +570,7 @@ describe('DEV ONLY: devResetPlay (remove before submission)', () => {
     assert.equal(before.n, 2);
     assert.equal(h.redis.hashes.get(KEYS.takes(3))?.get('134'), '1');
 
-    const r = await devResetPlay(h, alice.userId, postId);
+    const r = await devReset(h, alice, postId);
     assert.deepEqual(r, { status: 'reset', day: 3, n: 1, wasOnAir: true });
     assert.equal(await readPlay(h.redis, 3, alice.userId), null);
     assert.equal(h.redis.hashes.get(KEYS.takes(3))?.has('134'), false);
@@ -588,7 +604,7 @@ describe('DEV ONLY: devResetPlay (remove before submission)', () => {
     const postId = await setupDay(h, 3);
     okValue(await submitPlay(h, bob, postId, { take: 134, call: 120 }));
     okValue(await submitPlay(h, alice, postId, { take: 134, call: 130 }));
-    await devResetPlay(h, alice.userId, postId);
+    await devReset(h, alice, postId);
     assert.equal(h.redis.hashes.get(KEYS.takes(3))?.get('134'), '1');
     assert.equal(await h.redis.get(KEYS.n(3)), '1');
   });
@@ -596,12 +612,12 @@ describe('DEV ONLY: devResetPlay (remove before submission)', () => {
   test('no play / not a broadcast / logged out / closed on-air day are refused', async () => {
     const h = harness(3);
     const postId = await setupDay(h, 3);
-    assert.deepEqual(await devResetPlay(h, alice.userId, postId), { status: 'none', day: 3 });
-    assert.deepEqual(await devResetPlay(h, alice.userId, 't3_nope'), { status: 'notBroadcast' });
-    assert.deepEqual(await devResetPlay(h, undefined, postId), { status: 'loggedOut' });
+    assert.deepEqual(await devReset(h, alice, postId), { status: 'none', day: 3 });
+    assert.deepEqual(await devReset(h, alice, 't3_nope'), { status: 'notBroadcast' });
+    assert.deepEqual(await devReset(h, anon, postId), { status: 'loggedOut' });
     okValue(await submitPlay(h, alice, postId, { take: 134, call: 130 }));
     await closeDay(h, 3, { force: true });
-    assert.deepEqual(await devResetPlay(h, alice.userId, postId), { status: 'closed', day: 3 });
+    assert.deepEqual(await devReset(h, alice, postId), { status: 'closed', day: 3 });
     assert.ok(await readPlay(h.redis, 3, alice.userId));
   });
 
@@ -612,7 +628,7 @@ describe('DEV ONLY: devResetPlay (remove before submission)', () => {
     await closeDay(h, 3, { force: true });
     const rp = okValue(await submitPlay(h, alice, postId, { take: 150, call: 150 }));
     assert.equal(rp.mode, 'replay');
-    const r = await devResetPlay(h, alice.userId, postId);
+    const r = await devReset(h, alice, postId);
     assert.deepEqual(r, { status: 'reset', day: 3, n: 1, wasOnAir: false });
     assert.equal(await readPlay(h.redis, 3, alice.userId), null);
     assert.equal(await h.redis.get(KEYS.n(3)), '1');
@@ -662,9 +678,9 @@ describe('V3-B stage 2: guesses layer, final standing', () => {
     okValue(await submitPlay(h, bob, postId, { take: 120, call: 140 }));
     okValue(await submitPlay(h, alice, postId, { take: 134, call: 140 }));
     assert.equal(h.redis.hashes.get(KEYS.calls(3))?.get('140'), '2');
-    await devResetPlay(h, alice.userId, postId);
+    await devReset(h, alice, postId);
     assert.equal(h.redis.hashes.get(KEYS.calls(3))?.get('140'), '1');
-    await devResetPlay(h, bob.userId, postId);
+    await devReset(h, bob, postId);
     assert.equal(h.redis.hashes.get(KEYS.calls(3))?.has('140'), false);
   });
 

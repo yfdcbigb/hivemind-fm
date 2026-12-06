@@ -40,20 +40,6 @@
   "menu": {
     "items": [
       {
-        "label": "Hivemind FM: spike test",
-        "description": "Create post + pinned app comment (platform spike)",
-        "location": "subreddit",
-        "forUserType": "moderator",
-        "endpoint": "/internal/menu/spike-test"
-      },
-      {
-        "label": "Create a new post",
-        "description": "hivemind-fm",
-        "location": "subreddit",
-        "forUserType": "moderator",
-        "endpoint": "/internal/menu/post-create"
-      },
-      {
         "label": "Hivemind FM: post today's broadcast",
         "location": "subreddit",
         "forUserType": "moderator",
@@ -71,14 +57,6 @@
         "forUserType": "moderator",
         "postFilter": "currentApp",
         "endpoint": "/internal/menu/close-day"
-      },
-      {
-        "label": "Hivemind FM (dev): reset my play",
-        "description": "DEV ONLY, remove before submission: delete your play on this post so you can replay it",
-        "location": "post",
-        "forUserType": "moderator",
-        "postFilter": "currentApp",
-        "endpoint": "/internal/menu/dev-reset-play"
       }
     ]
   },
@@ -91,8 +69,5 @@
   "scripts": {
     "dev": "vite build --watch",
     "build": "vite build"
-  },
-  "dev": {
-    "subreddit": "hivemind_fm_dev"
   }
 }

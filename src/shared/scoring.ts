@@ -365,6 +365,41 @@ export const furtherThan = (pct: number | null, take: number): number | null => 
   return lean === 'B' ? pct : 1 - pct;
 };
 
+/**
+ * Exact counts behind the contrarian line (C1), relative to the pole you lean
+ * to, over the OTHER real players (you are left out when `selfIncluded`):
+ * - `stronger`: further toward your pole than you;
+ * - `tied`: on exactly your take;
+ * - `sameSide`: leaning your pole at all (dead centre does not count).
+ * Null when hidden (n < 5, like the percentile), when you are dead centre, or
+ * when nobody else has played.
+ */
+export type SideCounts = { others: number; stronger: number; tied: number; sameSide: number };
+
+export const sideCounts = (
+  hist: readonly number[],
+  take: number,
+  selfIncluded = true
+): SideCounts | null => {
+  const n = histTotal(hist);
+  if (n < PERCENTILE_MIN_N) return null;
+  const lean = leanOf(take);
+  if (lean === 'centre') return null;
+  const self = selfIncluded ? 1 : 0;
+  const others = n - self;
+  if (others <= 0) return null;
+  let stronger = 0;
+  let sameSide = 0;
+  for (let x = 0; x <= GRID_MAX; x++) {
+    const c = hist[x] ?? 0;
+    if (c === 0) continue;
+    if (lean === 'B' ? x > take : x < take) stronger += c;
+    if (leanOf(x) === lean) sameSide += c;
+  }
+  const tied = Math.max(0, (hist[take] ?? 0) - self);
+  return { others, stronger, tied, sameSide: Math.max(0, sameSide - self) };
+};
+
 // ---------- histogram bins (§6.4) ----------
 
 export type HistBin = { real: number; house: number };

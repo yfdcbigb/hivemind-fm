@@ -1,6 +1,6 @@
 /**
  * First-play onboarding rules (design §6.2). The flag lives in the user hash
- * (`onboarded`, set by the server on the first submit or POST /api/onboarded).
+ * (`onboarded`, set by the server on the first submit).
  * M2-C: the server flag is authoritative (no localStorage copy), so the dev
  * "reset my play" menu item can bring the tutorial back.
  */

@@ -24,7 +24,7 @@ const TABLE: Array<[string, string, string, number, number, string]> = [
   ['Holiday music in early November', 'Way too early', 'Right on time', 38, 24, '95.6'],
   ['Mint chocolate chip ice cream', 'Toothpaste', 'Top tier', 60, 22, '100.0'],
   ['Clapping when the plane lands', 'Wholesome', 'Cringe', 58, 24, '99.6'],
-  ['Leaving dishes to "soak" overnight', 'Valid technique', 'Avoiding the problem', 66, 20, '101.2'],
+  ['Leaving dishes to "soak" overnight', 'Valid technique', 'Pure avoidance', 66, 20, '101.2'],
   ['Voice messages instead of texting', 'Thoughtful', 'Hostile', 62, 20, '100.4'],
   ['Spoilers one week after release', 'Fair game', 'Still off-limits', 48, 24, '97.6'],
   ['Socks with sandals', 'Fashion crime', 'Peak comfort', 46, 26, '97.2'],
@@ -70,11 +70,9 @@ describe('broadcasts.json (§4.1)', () => {
     assert.equal(new Set(ids).size, ids.length);
   });
 
-  test('limits: subject ≤ 40, poles ≤ 20, priorSd 12–28, reserve 20 ≤ mean ≤ 80', () => {
-    // DISCREPANCY: §4.1 says poles ≤ 18 chars, but its own table has
-    // "Avoiding the problem" (20 chars), named as the longest pole to test.
-    // The data is kept exactly as listed; the limit is 20.
-    assert.equal('Avoiding the problem'.length, 20);
+  test('limits: subject ≤ 40, poles ≤ 18, priorSd 12–28, reserve 20 ≤ mean ≤ 80', () => {
+    // C1: §4.1's one 20-char pole ("Avoiding the problem") is now "Pure avoidance".
+    assert.equal(LIMITS.pole, 18);
     for (const b of [...BANK.scheduled, ...BANK.reserve]) {
       assert.deepEqual(validateBroadcast(b), [], b.id);
       assert.ok(b.subject.length <= LIMITS.subject, b.id);

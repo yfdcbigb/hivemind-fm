@@ -60,19 +60,3 @@ export const apiGet = <T>(path: string): Promise<ApiResult<T>> => request<T>(pat
 
 export const apiPost = <T>(path: string, body: unknown = {}): Promise<ApiResult<T>> =>
   request<T>(path, { method: 'POST', body: JSON.stringify(body) });
-
-/** Raw call for the debug panel: status line + pretty JSON (or text). */
-export const apiRaw = async (path: string, method: 'GET' | 'POST', body: unknown = {}): Promise<string> => {
-  try {
-    const res = await fetch(path, {
-      method,
-      headers: { 'Content-Type': 'application/json' },
-      ...(method === 'POST' ? { body: JSON.stringify(body) } : {}),
-    });
-    const text = await res.text();
-    const json = parse(text);
-    return `${method} ${path} → HTTP ${res.status}\n${json === null ? text : JSON.stringify(json, null, 2)}`;
-  } catch (err) {
-    return `${method} ${path} → request failed: ${String(err)}`;
-  }
-};

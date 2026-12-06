@@ -1,5 +1,5 @@
 import type { PlayMode } from './day.ts';
-import type { Band, FinalRank, HistBin, ScoreRange } from './scoring.ts';
+import type { Band, FinalRank, HistBin, ScoreRange, SideCounts } from './scoring.ts';
 
 // ---------- game API (design §7.3) ----------
 
@@ -25,7 +25,7 @@ export type UserSummary = {
   avg: number | null;
   best: number | null;
   hits80: number;
-  /** First-play onboarding done (§6.2); the client also keeps `hfm:onboarded` in localStorage. */
+  /** First-play onboarding done (§6.2): set server-side by the first submit. */
   onboarded: boolean;
   /** Joined the subreddit with the end-card button (hides JOIN, §6.5). */
   subscribed: boolean;
@@ -59,12 +59,12 @@ export type DayStatus = 'live' | 'closed';
 export type InitResponse = {
   type: 'init';
   postId: string;
-  /** `anonymous` when logged out (kept for the spike screen). */
+  /** `anonymous` when logged out. */
   username: string;
   /** Subreddit the app runs in (context.subredditName), for JOIN / VISIT r/<name>. */
   subredditName: string;
   currentDay: number;
-  /** Day of this post; null when the post is not a broadcast (e.g. spike posts). */
+  /** Day of this post; null when the post is not a broadcast. */
   day: number | null;
   /** Player-facing broadcast number of this post (#1 = first broadcast of this install). */
   no: number | null;
@@ -131,6 +131,8 @@ export type PlayResult = {
   pins: number[] | null;
   /** Share of other listeners with a lower take (ties half); null when n < 5. */
   percentile: number | null;
+  /** Exact counts for the contrarian line (C1, scoring.sideCounts); null when n < 5 or dead centre. */
+  side: SideCounts | null;
   streak: number;
   alreadyPlayed: boolean;
   /** Counted for streak/stats (on-air play). */
@@ -194,12 +196,6 @@ export type LogbookResponse = {
   topTuners: TopTuner[];
 };
 
-/** POST /api/onboarded → the flag is stored in the user hash. */
-export type OnboardedResponse = {
-  type: 'onboarded';
-  onboarded: true;
-};
-
 /** POST /api/subscribe */
 export type SubscribeResponse = {
   type: 'subscribe';
@@ -215,40 +211,4 @@ export type ErrorResponse = {
   message: string;
   /** Set on 401 so the client can show the logged-out state. */
   mode?: 'loggedOut';
-};
-
-// ---------- platform spike (session 1; remove after playtest) ----------
-
-/** Which account a spike reply was posted with. */
-export type SpikeReplyMode = 'user' | 'app';
-
-export type SpikeReplyResponse = {
-  type: 'spike-reply';
-  mode: SpikeReplyMode;
-  parentCommentId: string;
-  commentId: string;
-  permalink: string;
-  /** Error message from the runAs USER attempt, when the app fallback was used. */
-  userError: string | null;
-};
-
-export type SpikeSubscribeResponse = {
-  type: 'spike-subscribe';
-  ok: boolean;
-  error: string | null;
-};
-
-export type SpikeRedisCheck = {
-  ok: boolean;
-  roundTripMs: number;
-  error: string | null;
-};
-
-export type SpikeStatusResponse = {
-  type: 'spike-status';
-  cronCount: number;
-  cronLastFiredAt: string | null;
-  redis: SpikeRedisCheck;
-  /** JSON summary of the last "spike test" menu run, if any. */
-  lastSpikeRun: string | null;
 };

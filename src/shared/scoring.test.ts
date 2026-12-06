@@ -39,6 +39,7 @@ import {
   emptyHist,
   liveScoreRange,
   scoreRange,
+  sideCounts,
   GUESS_LAYER_MIN_N,
   TOP_PCT_MIN_N,
   finalRank,
@@ -410,6 +411,48 @@ describe('§3.5 take percentile', () => {
     assert.equal(furtherThan(0.25, 40), 0.75);
     assert.equal(furtherThan(0.5, 102), null);
     assert.equal(furtherThan(null, 150), null);
+  });
+});
+
+describe('C1 side counts for the contrarian line', () => {
+  test('hidden when n < 5 or dead centre', () => {
+    assert.equal(sideCounts(histFromTakes([150, 160, 170, 180]), 150), null);
+    assert.equal(sideCounts(histFromTakes([100, 150, 160, 170, 180]), 100), null);
+  });
+
+  test('pole B: stronger = higher takes, ties and same side exclude you', () => {
+    // you = 150; others: 30 (A), 100 (centre), 120 (B, milder), 150 (tie), 170, 190 (stronger)
+    const hist = histFromTakes([30, 100, 120, 150, 150, 170, 190]);
+    assert.deepEqual(sideCounts(hist, 150), { others: 6, stronger: 2, tied: 1, sameSide: 4 });
+  });
+
+  test('pole A: stronger = lower takes', () => {
+    const hist = histFromTakes([10, 20, 40, 60, 150]);
+    assert.deepEqual(sideCounts(hist, 20), { others: 4, stronger: 1, tied: 0, sameSide: 3 });
+  });
+
+  test('most extreme and only-one cases', () => {
+    assert.deepEqual(sideCounts(histFromTakes([0, 30, 40, 50, 60]), 0), {
+      others: 4,
+      stronger: 0,
+      tied: 0,
+      sameSide: 4,
+    });
+    assert.deepEqual(sideCounts(histFromTakes([20, 150, 160, 170, 180]), 20), {
+      others: 4,
+      stronger: 0,
+      tied: 0,
+      sameSide: 0,
+    });
+  });
+
+  test('replay (take not in hist): everyone is "other"', () => {
+    assert.deepEqual(sideCounts(histFromTakes([10, 20, 30, 40, 150]), 35, false), {
+      others: 5,
+      stronger: 3,
+      tied: 0,
+      sameSide: 4,
+    });
   });
 });
 

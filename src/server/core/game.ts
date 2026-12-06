@@ -6,7 +6,6 @@ import type {
   InitResponse,
   LogbookEntry,
   LogbookResponse,
-  OnboardedResponse,
   PlayResult,
   ShareResponse,
   SubscribeResponse,
@@ -41,6 +40,7 @@ import {
   points,
   priorFromLean,
   round4,
+  sideCounts,
   signalBars,
 } from '../../shared/scoring.ts';
 import { type ShareInput, appShareText, sanitizeWhy, shareText } from '../../shared/share.ts';
@@ -125,6 +125,7 @@ export const buildPlayResult = (i: BuildPlayInput): PlayResult => {
     guesses: histTotal(i.calls) >= GUESS_LAYER_MIN_N ? guessBins(i.calls) : null,
     pins: listenerPins(i.hist),
     percentile: percentile(i.hist, record.take, record.mode === 'onair'),
+    side: sideCounts(i.hist, record.take, record.mode === 'onair'),
     streak: i.streak,
     alreadyPlayed: i.alreadyPlayed,
     counted: record.mode === 'onair',
@@ -543,18 +544,6 @@ export const getLogbook = async (deps: Deps, viewer: Viewer): Promise<LogbookRes
   };
 };
 
-// ---------- /api/onboarded ----------
-
-/** Marks the first-play onboarding as done (§6.2: `onboarded` in the user hash). */
-export const markOnboarded = async (
-  deps: Deps,
-  viewer: Viewer
-): Promise<Outcome<OnboardedResponse>> => {
-  if (!viewer.userId) return fail(401, 'Log in first');
-  await deps.redis.hSet(KEYS.user(viewer.userId), { onboarded: '1' });
-  return { ok: true, value: { type: 'onboarded', onboarded: true } };
-};
-
 // ---------- /api/subscribe ----------
 
 /**
@@ -578,17 +567,19 @@ export const subscribeUser = async (
   return { ok: true, value: { type: 'subscribe', ok: true, subredditName, error: null } };
 };
 
-// ---------- DEV ONLY: reset my play (remove before submission) ----------
+// ---------- DEV ONLY: reset my play (devvit.dev.json only, moderators only) ----------
 
 export type DevResetResult =
   | { status: 'reset'; day: number; n: number; wasOnAir: boolean }
   | { status: 'none' | 'closed'; day: number }
-  | { status: 'notBroadcast' | 'loggedOut' };
+  | { status: 'notBroadcast' | 'loggedOut' | 'notModerator' };
 
 /**
  * DEV ONLY (M2-C playtest helper, menu "Hivemind FM (dev): reset my play").
- * TODO(remove before submission): delete this, its menu route and the
- * devvit.json menu item.
+ * C1: the menu item lives only in `devvit.dev.json` (playtest via
+ * `npm run dev:test`), never in the production `devvit.json`, and this
+ * refuses unless the invoking user moderates the installed subreddit (checked
+ * server-side; nothing personal is logged).
  *
  * Removes the invoking user's play for the post's day so they can replay the
  * flow on the same post:
@@ -604,11 +595,16 @@ export type DevResetResult =
  */
 export const devResetPlay = async (
   deps: Deps,
-  userId: string | undefined,
+  viewer: Viewer,
   postId: string | undefined
 ): Promise<DevResetResult> => {
   const { redis } = deps;
-  if (!userId) return { status: 'loggedOut' };
+  const { userId, username, subredditName } = viewer;
+  if (!userId || !username) return { status: 'loggedOut' };
+  if (!subredditName || !(await deps.io.isModerator(subredditName, username))) {
+    info(deps, 'dev reset refused: not a moderator');
+    return { status: 'notModerator' };
+  }
   const day = await dayForPost(redis, postId);
   const rec = day === null ? null : await readDay(redis, day);
   if (day === null || !rec) return { status: 'notBroadcast' };

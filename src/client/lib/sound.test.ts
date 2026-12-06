@@ -7,6 +7,7 @@ import {
   createThrottle,
   detentsCrossed,
   dragFeedback,
+  hapticsEnabled,
   parseMuted,
   revealCues,
   scoreTickTimes,
@@ -23,6 +24,15 @@ describe('mute setting (§5.4: localStorage hfm:mute)', () => {
     assert.equal(parseMuted(serializeMuted(false)), false);
     assert.equal(parseMuted('true'), true);
     assert.equal(parseMuted('garbage'), false);
+  });
+});
+
+describe('C1 haptics follow the device, not the sound mute', () => {
+  test('on only where vibrate exists and reduced motion is off', () => {
+    assert.equal(hapticsEnabled({ canVibrate: true, reducedMotion: false }), true);
+    assert.equal(hapticsEnabled({ canVibrate: true, reducedMotion: true }), false);
+    assert.equal(hapticsEnabled({ canVibrate: false, reducedMotion: false }), false);
+    assert.equal(hapticsEnabled({ canVibrate: false, reducedMotion: true }), false);
   });
 });
 

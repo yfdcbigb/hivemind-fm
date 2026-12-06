@@ -4,11 +4,10 @@ import { context, showLoginPrompt } from '@devvit/web/client';
 import { type ReactNode, StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { InitResponse, PlayResult } from '../shared/api';
-import { crowdTag, estimateLine, revealHint } from '../shared/copy';
+import { crowdTag, revealHint } from '../shared/copy';
 import { CENTER, CURVE_DIV, MISS_CUTOFF_MHZ, MISS_FLOOR, formatFm, leanText } from '../shared/scoring';
 import { type ApiResult, apiGet, apiPost } from './api';
 import * as audio from './audio';
-import { DebugPanel } from './game/DebugPanel';
 import { Dial, type DialMode } from './game/Dial';
 import { EndCard } from './game/EndCard';
 import { Flame } from './game/Flame';
@@ -25,7 +24,7 @@ import {
   TUNING_MS,
 } from './game/timing';
 import { guessStart, knobAngle } from './lib/dial';
-import { GUESS_LEGEND, chartHeader, recapLine } from './lib/format';
+import { GUESS_LEGEND, chartHeader, chartHelp, chartSubline, recapLine } from './lib/format';
 import { HANDOFF_KEY, decodeHandoff } from './lib/handoff';
 import { type HintStep, isFirstPlay, showHand } from './lib/onboarding';
 import { HAPTICS, HAPTIC_GAP_MS, TICK_GAP_MS, createThrottle, dragFeedback, revealCues } from './lib/sound';
@@ -59,14 +58,6 @@ const gameFrom = (init: InitResponse | null): Game => ({
 const readBoot = (): InitResponse | null =>
   decodeHandoff(readSession(HANDOFF_KEY), context.postId, Date.now());
 
-const debugFromUrl = (): boolean => {
-  try {
-    return new URLSearchParams(window.location.search).has('debug');
-  } catch {
-    return false;
-  }
-};
-
 const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
 
 // ---------- small presentational pieces ----------
@@ -77,7 +68,6 @@ type TopBarProps = {
   subtitle?: string;
   streak: number;
   lamp: 'on' | 'off' | 'blink';
-  onLogoTap: () => void;
   onRules?: () => void;
   muted?: boolean;
   onToggleMute?: () => void;
@@ -96,11 +86,9 @@ const Speaker = ({ muted }: { muted: boolean }) => (
 );
 
 /** 44 px top bar (§6.3): logo + lamp · `#3 · Pineapple on pizza` · streak flame · `?` · mute. */
-const TopBar = ({ title, subtitle, streak, lamp, onLogoTap, onRules, muted, onToggleMute }: TopBarProps) => (
+const TopBar = ({ title, subtitle, streak, lamp, onRules, muted, onToggleMute }: TopBarProps) => (
   <header className="hfm-top">
-    <span className="hfm-logo" onClick={onLogoTap}>
-      HIVEMIND FM
-    </span>
+    <span className="hfm-logo">HIVEMIND FM</span>
     <span className={`lamp${lamp === 'on' ? ' on warm' : ''}${lamp === 'blink' ? ' blink' : ''}`} />
     <span className="title">
       {title}
@@ -189,11 +177,11 @@ const Readout = ({ main, sub, tuning = false, compact = false }: ReadoutProps) =
 );
 
 /** Loading / error frame: the radio skeleton with a status readout (§6.8). */
-const Shell = ({ readout, children, onLogoTap }: { readout: string; children?: ReactNode; onLogoTap: () => void }) => {
+const Shell = ({ readout, children }: { readout: string; children?: ReactNode }) => {
   const off = readout === 'NO SIGNAL';
   return (
     <div className="hfm-app">
-      <TopBar title="" streak={0} lamp={off ? 'off' : 'blink'} onLogoTap={onLogoTap} />
+      <TopBar title="" streak={0} lamp={off ? 'off' : 'blink'} />
       <Radio knob={CENTER}>
         <Readout main={readout} sub="" tuning={!off} />
         <div className="dial-window">
@@ -224,13 +212,13 @@ export const App = () => {
   const buzzOk = useRef(createThrottle(HAPTIC_GAP_MS));
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [view, setView] = useState<'play' | 'logbook'>('play');
-  const [debug, setDebug] = useState(debugFromUrl);
   const [rules, setRules] = useState(false);
   const [hatchSeen, setHatchSeen] = useState(() => readLocal(HATCH_SEEN_KEY) === '1');
+  /** C1: the chart explainer behind the "?" next to the chart header. */
+  const [chartHelpOpen, setChartHelpOpen] = useState(false);
   const [reduced] = useState(prefersReducedMotion);
   const now = useNow();
   const endRef = useRef<HTMLDivElement>(null);
-  const taps = useRef<number[]>([]);
 
   const applyInit = useCallback((res: ApiResult<InitResponse>): void => {
     if (!res.ok) {
@@ -319,24 +307,11 @@ export const App = () => {
     setMutedState(next);
   };
 
-  const onLogoTap = () => {
-    const t = Date.now();
-    taps.current = [...taps.current.filter((x) => t - x < 700), t];
-    if (taps.current.length >= 3) {
-      taps.current = [];
-      setDebug((d) => !d);
-    }
-  };
-
-  const debugPanel = debug ? <DebugPanel onClose={() => setDebug(false)} /> : null;
-
   if (!init) {
     return loadError === null ? (
-      <Shell readout="WARMING UP…" onLogoTap={onLogoTap}>
-        {debugPanel}
-      </Shell>
+      <Shell readout="WARMING UP…" />
     ) : (
-      <Shell readout="NO SIGNAL" onLogoTap={onLogoTap}>
+      <Shell readout="NO SIGNAL">
         <p className="on-wall">Couldn't reach the station.</p>
         <button
           type="button"
@@ -348,7 +323,6 @@ export const App = () => {
         >
           RETRY
         </button>
-        {debugPanel}
       </Shell>
     );
   }
@@ -357,12 +331,11 @@ export const App = () => {
   if (init.mode === 'notBroadcast' || !b || init.day === null || init.no === null) {
     return (
       <div className="hfm-app">
-        <TopBar title="" streak={0} lamp="off" onLogoTap={onLogoTap} />
+        <TopBar title="" streak={0} lamp="off" />
         <section className="card station">
           <h1 className="subject">Not a broadcast post</h1>
           <p className="prompt">Open the newest HIVEMIND FM post to play.</p>
         </section>
-        {debugPanel}
       </div>
     );
   }
@@ -512,13 +485,11 @@ export const App = () => {
         subtitle={b.subject}
         streak={streak}
         lamp={closed ? 'off' : 'on'}
-        onLogoTap={onLogoTap}
         onRules={() => setRules((r) => !r)}
         muted={muted}
         onToggleMute={toggleMute}
       />
       {rules && <RulesSheet onClose={() => setRules(false)} />}
-      {debugPanel}
 
       {view === 'logbook' ? (
         <Logbook onBack={() => setView('play')} />
@@ -578,24 +549,34 @@ export const App = () => {
             <div className="dial-window">
               {revealed && (
                 <>
+                  {/* C1 compact legend: header + one small honest line; details behind "?" */}
                   <p className="chart-head num">
                     {chartHeader(play)}
-                    {hint && hatchSeen && (
-                      <button
-                        type="button"
-                        className="help-q"
-                        aria-label="What are the striped bars?"
-                        onClick={() => setHatchSeen(false)}
-                      >
-                        ?
-                      </button>
+                    <button
+                      type="button"
+                      className="help-q"
+                      aria-label="What does this chart show?"
+                      aria-expanded={chartHelpOpen}
+                      onClick={() => setChartHelpOpen((o) => !o)}
+                    >
+                      ?
+                    </button>
+                  </p>
+                  <p className="chart-head sub num">
+                    {chartSubline(play.n)}
+                    {play.guesses && (
+                      <span className="nowrap">
+                        {' · '}
+                        <span className="lg-guess" aria-hidden="true" /> {GUESS_LEGEND}
+                      </span>
                     )}
                   </p>
-                  {estimateLine(play.n) && <p className="chart-head est num">{estimateLine(play.n)}</p>}
-                  {play.guesses && (
-                    <p className="chart-head legend">
-                      <span className="lg-guess" aria-hidden="true" /> {GUESS_LEGEND}
-                    </p>
+                  {chartHelpOpen && (
+                    <div className="chart-help" role="note">
+                      {chartHelp(play.n, play.guesses !== null).map((line) => (
+                        <p key={line}>{line}</p>
+                      ))}
+                    </div>
                   )}
                   <SignalChart bins={play.hist} guesses={play.guesses} t={play.t} animate={animate} />
                 </>

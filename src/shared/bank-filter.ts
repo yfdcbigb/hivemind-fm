@@ -3,9 +3,8 @@
  * to every bundled entry by a unit test and usable for generated candidates.
  *
  * Rules:
- * - lengths: subject ≤ 40, poles ≤ 18 (§4.1). One documented exception:
- *   "Avoiding the problem" (20 chars), which §4.1 itself names as the longest
- *   pole that must fit;
+ * - lengths: subject ≤ 40, poles ≤ 18 (§4.1), no exceptions (C1: the old
+ *   20-char "Avoiding the problem" is now "Pure avoidance");
  * - not trivially one-sided: 20 ≤ priorMean ≤ 80 and 12 ≤ priorSd ≤ 28;
  * - topic blocklist from §4.2 plus Reddit/Snoo branding (§5.1: never Snoo,
  *   karma or upvote art; the game must not be about Reddit itself);
@@ -22,9 +21,6 @@ export const FILTER = {
   sdMax: 28,
   jaccardMax: 0.5,
 } as const;
-
-/** Poles allowed above `poleMax` (they were measured to fit at 360 px). */
-export const LONG_POLE_EXCEPTIONS: readonly string[] = ['Avoiding the problem'];
 
 /** §4.2 blocklist, verbatim. */
 export const TOPIC_BLOCKLIST =
@@ -70,7 +66,7 @@ export const entryProblems = (b: Broadcast): string[] => {
   const out: string[] = [];
   if (b.subject.length > FILTER.subjectMax) out.push(`subject > ${FILTER.subjectMax} chars`);
   for (const pole of [b.poleA, b.poleB]) {
-    if (pole.length > FILTER.poleMax && !LONG_POLE_EXCEPTIONS.includes(pole))
+    if (pole.length > FILTER.poleMax)
       out.push(`pole "${pole}" > ${FILTER.poleMax} chars`);
   }
   if (!(b.priorMean >= FILTER.meanMin && b.priorMean <= FILTER.meanMax))

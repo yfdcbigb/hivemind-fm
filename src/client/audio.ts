@@ -3,10 +3,11 @@
  * game.html only: the splash bundle must never import this module.
  *
  * The AudioContext is created lazily inside the first user gesture (browsers
- * refuse to start audio before one). Muting silences both sound and haptics.
+ * refuse to start audio before one). C1: the mute toggle is sound only;
+ * haptics follow the device (see `hapticsEnabled`).
  */
-import { MUTE_KEY, type SoundKind, parseMuted, serializeMuted } from './lib/sound';
-import { readLocal, writeLocal } from './storage';
+import { MUTE_KEY, type SoundKind, hapticsEnabled, parseMuted, serializeMuted } from './lib/sound';
+import { prefersReducedMotion, readLocal, writeLocal } from './storage';
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
@@ -216,9 +217,15 @@ const SOUNDS: Record<SoundKind, () => void> = {
 
 export const play = (kind: SoundKind): void => SOUNDS[kind]();
 
-/** navigator.vibrate where it exists (Android); silently ignored elsewhere. */
+const canVibrate = (): boolean =>
+  typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
+
+/**
+ * navigator.vibrate where it exists (Android); silently ignored elsewhere.
+ * Independent of the sound mute; off under prefers-reduced-motion (C1).
+ */
 export const buzz = (pattern: number | readonly number[]): void => {
-  if (muted || typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
+  if (!hapticsEnabled({ canVibrate: canVibrate(), reducedMotion: prefersReducedMotion() })) return;
   try {
     navigator.vibrate(typeof pattern === 'number' ? pattern : [...pattern]);
   } catch {

@@ -10,7 +10,15 @@ import type {
 } from '../../shared/api.ts';
 import { broadcastHeader, closesAtMs, formatCountdown } from '../../shared/day.ts';
 import type { HistBin } from '../../shared/scoring.ts';
-import { crowdIsAt, leanPlain, realPlayers } from '../../shared/copy.ts';
+import {
+  HOUSE_NOTE_MIN,
+  crowdIsAt,
+  crowdTag,
+  estimateLine,
+  housePct,
+  leanPlain,
+  realPlayers,
+} from '../../shared/copy.ts';
 import {
   CURVE_DIV,
   MISS_CUTOFF_MHZ,
@@ -18,7 +26,7 @@ import {
   TOP_PCT_MIN_N,
   formatFm,
   formula,
-  furtherThan,
+  houseWeight,
   isEstimate,
   leanOf,
   offMhz,
@@ -114,46 +122,92 @@ export const rangeLine = (
   return `${play.points} now · likely ${lo}–${hi} as more players join`;
 };
 
+/** Whole percent kept inside 1..99: the extremes get their own sentences. */
+const midPct = (share: number): number => Math.min(99, Math.max(1, Math.round(share * 100)));
+
 /**
- * V3-B #6 contrarian index, from the take percentile (§3.5), no score:
- * `You call it "Delicacy" more strongly than 87% of players.` When you are
- * milder than most on your side it flips: `64% of players call it "Crime"
- * even more strongly than you.` Real players only (never the house prior):
- * hidden below 5 real players (percentile null) and when you are right in the
- * middle; under 20 it names the small count: `… than 67% of the 6 other
- * players so far.`
+ * V3-B #6 contrarian line (C1: exact counts, never "100% of" / "0% of"), no
+ * score. Real players only (never the house prior); hidden below 5 real
+ * players (`side` null) and when you are right in the middle. "so far" only
+ * while the day is live.
+ * - nobody else on your side: `You're the only one calling it "Crime" so far.`
+ * - most extreme: `You call it "Crime" more strongly than everyone else so far.`
+ *   (tied at the top: `Nobody calls it "Crime" more strongly than you so far.`)
+ * - least extreme: `Everyone else so far calls it "Crime" even more strongly than you.`
+ * - one other player: `… than the other player …` / `The other player …`
+ * - under 20 real players, counts: `You call it "Crime" more strongly than 5 of
+ *   the 7 other players so far.` / `2 of the 7 other players so far call it …`
+ * - 20+: percent in 1..99: `… than 87% of players.` / `64% of players call it …`
  */
 export const contrarianLine = (
-  play: Pick<PlayResult, 'take' | 'percentile' | 'n' | 'mode' | 'status'>,
+  play: Pick<PlayResult, 'take' | 'side' | 'n' | 'mode' | 'status'>,
   poleA: string,
   poleB: string
 ): string | null => {
-  const further = furtherThan(play.percentile, play.take);
+  const s = play.side;
   const lean = leanOf(play.take);
-  if (further === null || lean === 'centre') return null;
+  if (!s || lean === 'centre' || s.others <= 0) return null;
   const pole = `"${lean === 'A' ? poleA : poleB}"`;
-  const others = play.mode === 'onair' ? play.n - 1 : play.n;
-  const live = play.status === 'live' && play.mode === 'onair';
-  const crowd = isEstimate(play.n)
-    ? `of the ${plural(others, 'other player')}${live ? ' so far' : ''}`
-    : 'of players';
-  const pct = Math.round(further * 100);
-  if (pct >= 50) return `You call it ${pole} more strongly than ${pct}% ${crowd}.`;
-  return `${100 - pct}% ${crowd} call it ${pole} even more strongly than you.`;
+  const soFar = play.status === 'live' && play.mode === 'onair' ? ' so far' : '';
+  const milder = Math.max(0, s.others - s.stronger - s.tied);
+
+  if (s.sameSide === 0) return `You're the only one calling it ${pole}${soFar}.`;
+  if (s.others === 1) {
+    if (s.stronger === 1) return `The other player${soFar} calls it ${pole} even more strongly than you.`;
+    if (s.tied === 1) return `You and the other player${soFar} call it ${pole} equally strongly.`;
+    return `You call it ${pole} more strongly than the other player${soFar}.`;
+  }
+  if (s.stronger === 0) {
+    return s.tied === 0
+      ? `You call it ${pole} more strongly than everyone else${soFar}.`
+      : `Nobody calls it ${pole} more strongly than you${soFar}.`;
+  }
+  if (milder === 0 && s.tied === 0) return `Everyone else${soFar} calls it ${pole} even more strongly than you.`;
+
+  // Ties count half, as in the §3.5 percentile.
+  const further = (milder + 0.5 * s.tied) / s.others;
+  if (isEstimate(play.n)) {
+    const ofOthers = `of the ${s.others} other players${soFar}`;
+    if (further >= 0.5) return `You call it ${pole} more strongly than ${milder} ${ofOthers}.`;
+    return `${s.stronger} ${ofOthers} ${s.stronger === 1 ? 'calls' : 'call'} it ${pole} even more strongly than you.`;
+  }
+  if (further >= 0.5) return `You call it ${pole} more strongly than ${midPct(further)}% of players.`;
+  return `${midPct(1 - further)}% of players call it ${pole} even more strongly than you.`;
 };
 
-/** V3-B #9: one-line legend under the chart header while the guesses layer shows. */
-export const GUESS_LEGEND = 'bars = opinions · red outline = where players guessed the crowd';
+/** V3-B #9 / C1: label next to the small red-outline swatch on the chart's second line. */
+export const GUESS_LEGEND = 'guesses';
 
 /**
- * Above the histogram (§6.4): `EVERYONE'S OPINIONS · 214 players · CROWD = the middle`.
- * While the crowd is an estimate (n < 20 real players) the real count moves to
- * the honest estimate line under it: `EVERYONE'S OPINIONS + HOUSE ESTIMATE · EST. = the middle`.
+ * C1 compact legend, line 1 above the histogram (§6.4):
+ * `EVERYONE'S OPINIONS · EST. = middle` while the crowd is an estimate
+ * (n < 20 real players), else `EVERYONE'S OPINIONS · CROWD = middle`.
  */
 export const chartHeader = (play: Pick<PlayResult, 'n'>): string =>
-  isEstimate(play.n)
-    ? "EVERYONE'S OPINIONS + HOUSE ESTIMATE · EST. = the middle"
-    : `EVERYONE'S OPINIONS · ${plural(play.n, 'player')} · CROWD = the middle`;
+  `EVERYONE'S OPINIONS · ${crowdTag(play.n)} = middle`;
+
+/**
+ * C1 compact legend, line 2 (small): the honest numbers, always visible.
+ * `18 real players + house estimate 36%` under 20 real players, else `214 players`.
+ */
+export const chartSubline = (n: number): string => estimateLine(n) ?? plural(n, 'player');
+
+/**
+ * C1: the chart explainer behind the `?` next to the header (what the bars,
+ * the stripes and the red outline mean), one sentence per line.
+ */
+export const chartHelp = (n: number, guesses: boolean): string[] => {
+  const lines = [
+    `Bars = everyone's opinions. ${crowdTag(n)} = the middle of all the bars; your guess is scored against it.`,
+  ];
+  if (houseWeight(n) >= HOUSE_NOTE_MIN) {
+    lines.push(
+      `Striped bars = our starting guess (house estimate, ${housePct(n)}% of the weight now). They fade as real players join.`
+    );
+  }
+  if (guesses) lines.push('Red outline = where players guessed the middle would be.');
+  return lines;
+};
 
 export type BarHeights = { real: number; house: number; guess: number };
 
