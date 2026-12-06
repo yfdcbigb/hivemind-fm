@@ -4,8 +4,8 @@ import { context, showLoginPrompt } from '@devvit/web/client';
 import { type ReactNode, StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { InitResponse, PlayResult } from '../shared/api';
-import { contrastLine, houseNote, revealSentence, tinyCrowdNote } from '../shared/copy';
-import { CENTER, formatFm, leanText } from '../shared/scoring';
+import { contrastLine, crowdTag, estimateLine, houseNote, revealSentence, tinyCrowdNote } from '../shared/copy';
+import { CENTER, CURVE_DIV, MISS_CUTOFF_MHZ, MISS_FLOOR, formatFm, leanText } from '../shared/scoring';
 import { type ApiResult, apiGet, apiPost } from './api';
 import * as audio from './audio';
 import { DebugPanel } from './game/DebugPanel';
@@ -138,7 +138,10 @@ const RulesSheet = ({ onClose }: { onClose: () => void }) => (
     <ol>
       <li>Say what YOU think. Your opinion doesn't score.</li>
       <li>Guess where EVERYONE ELSE lands: the middle of all opinions.</li>
-      <li>The closer your guess, the more points (100 max). One play a day.</li>
+      <li>
+        The closer your guess, the more points: Score = 100 × e^(−d²/{CURVE_DIV}), d = MHz off (1 off ≈ 88, 2 off ≈ 61).
+        Within {MISS_CUTOFF_MHZ} MHz you always get at least {MISS_FLOOR}. One play a day.
+      </li>
     </ol>
     <button type="button" className="btn small mt-3" onClick={onClose}>
       GOT IT
@@ -356,7 +359,7 @@ export const App = () => {
   }
 
   const b = init.broadcast;
-  if (init.mode === 'notBroadcast' || !b || init.day === null) {
+  if (init.mode === 'notBroadcast' || !b || init.day === null || init.no === null) {
     return (
       <div className="hfm-app">
         <TopBar title="" streak={0} lamp="off" onLogoTap={onLogoTap} />
@@ -441,7 +444,8 @@ export const App = () => {
   const A = b.poleA.toUpperCase();
   const B = b.poleB.toUpperCase();
   const shownValue = phase === 'take' ? take : call;
-  const readoutMain = revealed ? `CROWD ${formatFm(play.t)} FM` : `${formatFm(shownValue)} FM`;
+  // V3-A: "EST." while the crowd value is mostly the house estimate (n < 20 real players).
+  const readoutMain = revealed ? `${crowdTag(play.n)} ${formatFm(play.t)} FM` : `${formatFm(shownValue)} FM`;
   const readoutLean = leanText(revealed ? play.t : shownValue, A, B);
   const readoutText = `${readoutMain} · ${readoutLean}`;
   // ----- first-play hints (§6.2, M2-C): hand on the needle + wiggle until the first drag.
@@ -507,7 +511,7 @@ export const App = () => {
   return (
     <div className="hfm-app">
       <TopBar
-        title={`#${init.day}`}
+        title={`#${init.no}`}
         subtitle={b.subject}
         streak={streak}
         lamp={closed ? 'off' : 'on'}
@@ -539,7 +543,7 @@ export const App = () => {
                   className={`lead${animate ? ' fade' : ''}`}
                   style={animate ? { animationDelay: `${SCORE_START_MS}ms` } : undefined}
                 >
-                  {revealSentence(play.call, play.t, play.status === 'live' && play.mode === 'onair')}
+                  {revealSentence(play.call, play.t, play.status === 'live' && play.mode === 'onair', play.n)}
                 </p>
                 <p className="prompt">{contrastLine(play.take, play.t, b.poleA, b.poleB, play.n)}</p>
               </>
@@ -560,7 +564,7 @@ export const App = () => {
                   <button key={c.key} type="button" className={c.cls} onClick={c.onTap} aria-label={`${c.text} (tap to dismiss)`}>
                     <span>{c.text}</span>
                     <span className="chip-x" aria-hidden="true">
-                      ✕
+                      ×
                     </span>
                   </button>
                 ) : (
@@ -582,6 +586,7 @@ export const App = () => {
               {revealed && (
                 <>
                   <p className="chart-head num">{chartHeader(play)}</p>
+                  {estimateLine(play.n) && <p className="chart-head est num">{estimateLine(play.n)}</p>}
                   <SignalChart bins={play.hist} t={play.t} animate={animate} />
                 </>
               )}
@@ -590,6 +595,7 @@ export const App = () => {
                 take={dialTake}
                 call={dialCall}
                 t={revealed ? play.t : null}
+                n={revealed ? play.n : null}
                 sweep={swept}
                 pins={revealed ? play.pins : null}
                 hint={hand}

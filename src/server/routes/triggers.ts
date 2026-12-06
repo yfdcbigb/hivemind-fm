@@ -4,6 +4,7 @@ import { context } from '@devvit/web/server';
 import { dayNumber } from '../../shared/day';
 import { ensureDay, errorText } from '../core/days';
 import { realDeps } from '../core/deps';
+import { readBroadcastNo } from '../core/store';
 
 export const triggers = new Hono();
 
@@ -15,10 +16,11 @@ triggers.post('/on-app-install', async (c) => {
     const input = await c.req.json<OnAppInstallRequest>();
     const r = await ensureDay(deps, day);
     const post = r.status === 'busy' ? 'busy' : r.postId;
+    const no = await readBroadcastNo(deps.redis, day);
     return c.json<TriggerResponse>(
       {
         status: 'success',
-        message: `Broadcast #${day} in r/${context.subredditName}: ${r.status} ${post} (trigger: ${input.type})`,
+        message: `Broadcast #${no} in r/${context.subredditName}: ${r.status} ${post} (trigger: ${input.type})`,
       },
       200
     );

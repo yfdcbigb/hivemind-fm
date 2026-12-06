@@ -10,11 +10,13 @@ import {
   chooseBroadcast,
   parseBroadcastJson,
 } from '../../shared/broadcasts.ts';
-import { dayNumber } from '../../shared/day.ts';
+import { crowdIsAt, housePct, realPlayers } from '../../shared/copy.ts';
+import { broadcastNo, dayNumber } from '../../shared/day.ts';
 import {
+  GREAT_GUESS_MIN,
   blendMedian,
-  formatFm,
   histTotal,
+  isEstimate,
   points,
   priorFromLean,
 } from '../../shared/scoring.ts';
@@ -23,8 +25,10 @@ import {
   type DayRecord,
   KEYS,
   acquireLock,
+  ensureFirstDay,
   parsePlay,
   readDay,
+  readFirstDay,
   readTakes,
   serializePlay,
 } from './store.ts';
@@ -86,6 +90,8 @@ export const queueBroadcast = async (
 
 export type DaySummary = {
   day: number;
+  /** Player-facing broadcast number (#1 = first broadcast of the install). */
+  no: number;
   subject: string;
   t: number;
   n: number;
@@ -111,24 +117,38 @@ export const topTuners = async (
   );
 };
 
-export const pinnedText = (day: number, yesterday: DaySummary | null): string => {
+/**
+ * `the crowd landed at 103.0 (leans DELICACY), 212 players` or, while the
+ * crowd is mostly the house estimate (n < 20 real players),
+ * `the expected crowd landed at 99.7 (leans RUDE): 3 real players, house estimate 77% of weight`.
+ * Only ever built for closed days (the crowd value is public after settlement).
+ */
+export const crowdSummary = (s: DaySummary): string =>
+  isEstimate(s.n)
+    ? `${crowdIsAt(s.t, s.n, false)} (${s.leanText}): ${realPlayers(s.n)}, house estimate ${housePct(s.n)}% of weight`
+    : `${crowdIsAt(s.t, s.n, false)} (${s.leanText}), ${s.n} ${s.n === 1 ? 'player' : 'players'}`;
+
+/**
+ * Pinned comment for broadcast `no` (§7.3 ensureDay step 5). Never contains
+ * today's crowd value: only yesterday's, and only once it was settled.
+ */
+export const pinnedText = (no: number, yesterday: DaySummary | null): string => {
   const lines = [
-    `📻 BROADCAST #${day}: can you read the room? Guess where everyone else lands on today's question (your own opinion doesn't score).`,
-    `Post your result as a reply to this comment and argue your case. The game's "Post my result" button does it for you.`,
+    `📻 BROADCAST #${no}: can you read the room? Guess where everyone else lands on today's question (your own opinion doesn't score).`,
+    `Post your result as a reply to this comment and argue your case. The game's "Post my result" button does it for you. Scores and the crowd's answer lock at 00:00 UTC.`,
   ];
   if (yesterday) {
     const top = yesterday.topTuner
       ? ` Best guess: u/${yesterday.topTuner.name} (${yesterday.topTuner.points} pts).`
       : '';
-    lines.push(
-      `Yesterday #${yesterday.day} "${yesterday.subject}": the crowd landed at ${formatFm(yesterday.t)} (${yesterday.leanText}), ${yesterday.n} ${yesterday.n === 1 ? 'player' : 'players'}.${top}`
-    );
+    lines.push(`Yesterday #${yesterday.no} "${yesterday.subject}": ${crowdSummary(yesterday)}.${top}`);
   }
   return lines.join('\n\n');
 };
 
+/** The settlement reply (after 00:00 UTC): the first time the crowd value is posted. */
 export const finalText = (s: DaySummary): string =>
-  `🔒 FINAL: the crowd landed at ${formatFm(s.t)} (${s.leanText}), ${s.n} ${s.n === 1 ? 'player' : 'players'}` +
+  `🔒 FINAL: ${crowdSummary(s)}` +
   (s.topTuner ? `. Best guess: u/${s.topTuner.name} (${s.topTuner.points} pts).` : '.');
 
 const summarizeClosed = async (
@@ -136,9 +156,10 @@ const summarizeClosed = async (
   rec: DayRecord
 ): Promise<DaySummary | null> => {
   if (rec.status !== 'closed' || rec.tFinal === null) return null;
-  const [top] = await topTuners(redis, rec.day, 1);
+  const [[top], firstDay] = await Promise.all([topTuners(redis, rec.day, 1), readFirstDay(redis)]);
   return {
     day: rec.day,
+    no: broadcastNo(rec.day, firstDay),
     subject: rec.broadcast.subject,
     t: rec.tFinal,
     n: rec.nFinal ?? 0,
@@ -160,6 +181,9 @@ export type EnsureResult =
  */
 export const ensureDay = async (deps: Deps, day: number): Promise<EnsureResult> => {
   const { redis, io } = deps;
+  // Numbering starts at this install's first broadcast (#1), never #0.
+  const firstDay = await ensureFirstDay(redis, day);
+  const no = broadcastNo(day, firstDay);
   const existing = await readDay(redis, day);
   if (existing?.postId && existing.commentId) {
     return {
@@ -184,7 +208,7 @@ export const ensureDay = async (deps: Deps, day: number): Promise<EnsureResult> 
       const pick = await pickBroadcast(redis, day);
       const b = pick.broadcast;
       const post = await io.submitBroadcastPost({
-        title: broadcastTitle(day, b, pick.source === 'rerun'),
+        title: broadcastTitle(no, b, pick.source === 'rerun'),
         day,
       });
       const fields: Record<string, string> = {
@@ -214,7 +238,7 @@ export const ensureDay = async (deps: Deps, day: number): Promise<EnsureResult> 
       try {
         const prev = await readDay(redis, day - 1);
         const yesterday = prev ? await summarizeClosed(redis, prev) : null;
-        const c = await io.postPinnedComment(rec.postId, pinnedText(day, yesterday));
+        const c = await io.postPinnedComment(rec.postId, pinnedText(no, yesterday));
         commentId = c.id;
         await redis.hSet(KEYS.day(day), {
           commentId: c.id,
@@ -286,7 +310,7 @@ export const closeDay = async (
       const userKey = KEYS.user(userId);
       await redis.hIncrBy(userKey, 'totalFinal', final);
       await redis.hIncrBy(userKey, 'scored', 1);
-      if (final >= 80) await redis.hIncrBy(userKey, 'hits80', 1);
+      if (final >= GREAT_GUESS_MIN) await redis.hIncrBy(userKey, 'hits80', 1);
       const best = Number((await redis.hGet(userKey, 'best')) ?? '-1');
       if (!(best >= final)) await redis.hSet(userKey, { best: String(final) });
       await redis.hSet(KEYS.plays(day), {

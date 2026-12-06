@@ -160,6 +160,12 @@
     text-wrap: balance;
     padding: 0 6px 2px;
   }
+  /* V3-A: honest real-player count while the crowd is an estimate. */
+  .chart-head.est {
+    font-weight: 700;
+    opacity: 0.75;
+    margin-top: -2px;
+  }
   .dial,
   .chart {
     display: block;
@@ -310,7 +316,12 @@
     color: var(--face);
     margin-left: 4px;
   }
+  /*
+   * V3-A P1-11: in caps. The source says "Not quite"; at 15 px the heavy
+   * Archivo Black lower-case i's dot merges into its stem, so it read "Not qulte".
+   */
   .meter-band {
+    text-transform: uppercase;
     font-family: var(--font-display);
     font-weight: 900;
     font-size: 15px;
@@ -469,6 +480,11 @@
     font-weight: 800;
     text-transform: uppercase;
     white-space: nowrap;
+  }
+  .tile span.tile-2l {
+    display: block;
+    white-space: normal;
+    line-height: 1.1;
   }
   .why-input {
     width: 100%;

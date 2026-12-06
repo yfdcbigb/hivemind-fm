@@ -2,8 +2,15 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BIN_COUNT,
+  CURVE_DIV,
+  EST_THRESHOLD,
+  GREAT_GUESS_MIN,
+  MISS_CUTOFF_MHZ,
+  MISS_FLOOR,
   band,
-  barsText,
+  curve,
+  isEstimate,
+  pointsForSteps,
   blendMedian,
   clampGrid,
   formatFm,
@@ -165,34 +172,78 @@ describe('§3.2 crowd target T', () => {
   });
 });
 
-describe('§3.3 points / band / bars', () => {
+describe('§3.3 points / band / bars (V3-A curve: 100·e^(−d²/8), floor 8 within 6 MHz)', () => {
   const T = fromMhz(102.2);
 
-  test('call 102.2 → d 0.0 → 100 − 20 × 0.0 = 100 · LOCKED ON', () => {
+  test('d → points table (design §3.3)', () => {
+    const table: [number, number][] = [
+      [0, 100],
+      [0.5, 97],
+      [1, 88],
+      [1.5, 75],
+      [2, 61],
+      [3, 32],
+      [4, 14],
+      [5, 8],
+      [6, 8],
+      [8, 0],
+      [10, 0],
+    ];
+    for (const [d, pts] of table) {
+      assert.equal(pointsForSteps(Math.round(d * 10)), pts, `d = ${d}`);
+    }
+  });
+
+  test('flat near the target, then steep: curve(d) = 100·e^(−d²/8)', () => {
+    assert.equal(curve(0), 100);
+    assert.equal(Math.round(curve(2) * 100) / 100, 60.65);
+    assert.equal(CURVE_DIV, 8);
+  });
+
+  test('floor 8 for a reasonable miss (d ≤ 6 MHz), 0 beyond', () => {
+    assert.equal(MISS_FLOOR, 8);
+    assert.equal(MISS_CUTOFF_MHZ, 6);
+    assert.equal(pointsForSteps(46), 8); // curve 7.1 → floor
+    assert.equal(pointsForSteps(60), 8); // d = 6.0, curve 1.1 → floor
+    assert.equal(pointsForSteps(61), 0); // d = 6.1 → way off
+    assert.equal(pointsForSteps(200), 0);
+  });
+
+  test('call 102.2 → d 0.0 → 100 × e^(−0.0²/8) = 100 · LOCKED ON', () => {
     const c = fromMhz(102.2);
     assert.equal(offMhz(c, T), 0);
     assert.equal(points(c, T), 100);
     assert.equal(band(100), 'LOCKED ON');
-    assert.equal(formula(c, T).text, '100 − 20 × 0.0 = 100');
+    assert.equal(formula(c, T).text, '100 × e^(−0.0²/8) = 100');
     assert.equal(signalBars(100), 5);
   });
 
-  test('call 101.0 → d 1.2 → 100 − 20 × 1.2 = 76 · SOME STATIC (▮▮▮▮▯)', () => {
+  test('call 101.0 → d 1.2 → 84 · SOME STATIC (Close), 5 bars', () => {
     const c = fromMhz(101.0);
     assert.equal(offMhz(c, T), 1.2);
-    assert.equal(points(c, T), 76);
-    assert.equal(band(76), 'SOME STATIC');
-    assert.equal(formula(c, T).text, '100 − 20 × 1.2 = 76');
-    assert.equal(signalBars(76), 4);
-    assert.equal(barsText(4), '▮▮▮▮▯');
+    assert.equal(points(c, T), 84);
+    assert.equal(band(84), 'SOME STATIC');
+    const f = formula(c, T);
+    assert.equal(f.kind, 'curve');
+    assert.equal(f.text, '100 × e^(−1.2²/8) = 84');
+    assert.equal(signalBars(84), 5);
   });
 
-  test('call 98.0 → d 4.2 → 100 − 20 × 4.2 = 16 · HEAVY STATIC', () => {
+  test('call 98.0 → d 4.2 → 11 · HEAVY STATIC', () => {
     const c = fromMhz(98.0);
     assert.equal(offMhz(c, T), 4.2);
-    assert.equal(points(c, T), 16);
-    assert.equal(band(16), 'HEAVY STATIC');
-    assert.equal(formula(c, T).text, '100 − 20 × 4.2 = 16');
+    assert.equal(points(c, T), 11);
+    assert.equal(band(11), 'HEAVY STATIC');
+    assert.equal(formula(c, T).text, '100 × e^(−4.2²/8) = 11');
+  });
+
+  test('call 97.2 → d 5.0 → the 8-point floor', () => {
+    const c = fromMhz(97.2);
+    const f = formula(c, T);
+    assert.equal(f.kind, 'floor');
+    assert.equal(f.points, 8);
+    assert.equal(f.text, '100 × e^(−5.0²/8) < 8 → 8 (floor)');
+    assert.equal(band(8), 'HEAVY STATIC');
   });
 
   test('call 95.0 → d 7.2 → 0 · DEAD AIR', () => {
@@ -202,50 +253,62 @@ describe('§3.3 points / band / bars', () => {
     assert.equal(band(0), 'DEAD AIR');
     assert.equal(signalBars(0), 0);
     const f = formula(c, T);
-    assert.equal(f.raw, -44);
+    assert.equal(f.kind, 'cutoff');
     assert.equal(f.points, 0);
-    assert.equal(f.text, '100 − 20 × 7.2 < 0 → 0');
+    assert.equal(f.text, 'off by more than 6 MHz → 0');
   });
 
-  test('points = max(0, 100 − 2·|call − T|) is symmetric', () => {
+  test('points are symmetric', () => {
     assert.equal(points(130, 142), points(154, 142));
   });
 
-  test('band edges at d = 0.2, 0.3, 1.0, 1.1, 2.5, 2.6, 4.9, 5.0', () => {
+  test('band edges match the curve: d 0.5 / 0.6, 1.0 / 1.1, 2.0 / 2.1, 6.0 / 6.1', () => {
     const at = (steps: number) => band(points(100 + steps, 100));
-    assert.equal(at(2), 'LOCKED ON'); // 96
-    assert.equal(at(3), 'CLEAR SIGNAL'); // 94
-    assert.equal(at(10), 'CLEAR SIGNAL'); // 80
-    assert.equal(at(11), 'SOME STATIC'); // 78
-    assert.equal(at(25), 'SOME STATIC'); // 50
-    assert.equal(at(26), 'HEAVY STATIC'); // 48
-    assert.equal(at(49), 'HEAVY STATIC'); // 2
-    assert.equal(at(50), 'DEAD AIR'); // 0
+    assert.equal(at(5), 'LOCKED ON'); // 97
+    assert.equal(at(6), 'CLEAR SIGNAL'); // 96
+    assert.equal(at(10), 'CLEAR SIGNAL'); // 88
+    assert.equal(at(11), 'SOME STATIC'); // 86
+    assert.equal(at(20), 'SOME STATIC'); // 61
+    assert.equal(at(21), 'HEAVY STATIC'); // 58
+    assert.equal(at(60), 'HEAVY STATIC'); // 8 (floor)
+    assert.equal(at(61), 'DEAD AIR'); // 0
   });
 
-  test('signal bars = ceil(points/20): table ranges', () => {
-    assert.equal(signalBars(96), 5); // LOCKED ON
-    assert.equal(signalBars(80), 4); // CLEAR SIGNAL (80) ▮▮▮▮▯
-    assert.equal(signalBars(82), 5); // CLEAR SIGNAL (≥ 81) ▮▮▮▮▮
-    assert.equal(signalBars(50), 3); // SOME STATIC ▮▮▮▯▯
-    assert.equal(signalBars(78), 4); // SOME STATIC ▮▮▮▮▯
-    assert.equal(signalBars(2), 1); // HEAVY STATIC ▮▯▯▯▯
-    assert.equal(signalBars(48), 3); // HEAVY STATIC ▮▮▮▯▯
+  test('"great guess" (≥ 80) means within 1.3 MHz', () => {
+    assert.equal(GREAT_GUESS_MIN, 80);
+    assert.ok(pointsForSteps(13) >= GREAT_GUESS_MIN);
+    assert.ok(pointsForSteps(14) < GREAT_GUESS_MIN);
   });
 
-  test('§7.3 PlayResult example: take 134, call 130, T 136 → 88, CLEAR SIGNAL, 5 bars', () => {
-    assert.equal(points(130, 136), 88);
-    assert.equal(band(88), 'CLEAR SIGNAL');
-    assert.equal(signalBars(88), 5);
+  test('signal bars = ceil(points/20)', () => {
+    assert.equal(signalBars(97), 5);
+    assert.equal(signalBars(80), 4);
+    assert.equal(signalBars(81), 5);
+    assert.equal(signalBars(61), 4);
+    assert.equal(signalBars(32), 2);
+    assert.equal(signalBars(8), 1); // floor still shows one bar
+  });
+
+  test('§7.3 PlayResult example: take 134, call 130, T 136 → 96, CLEAR SIGNAL, 5 bars', () => {
+    assert.equal(points(130, 136), 96);
+    assert.equal(band(96), 'CLEAR SIGNAL');
+    assert.equal(signalBars(96), 5);
+  });
+
+  test('crowd value is an estimate below 20 real players', () => {
+    assert.equal(EST_THRESHOLD, 20);
+    assert.equal(isEstimate(0), true);
+    assert.equal(isEstimate(19), true);
+    assert.equal(isEstimate(20), false);
   });
 });
 
 describe('§3.4 live vs final', () => {
-  test('call 101.0: T_live 102.2 → 76 LIVE; T_final 103.0 → d 2.0 → 60 FINAL', () => {
+  test('call 101.0: T_live 102.2 → 84 LIVE; T_final 103.0 → d 2.0 → 61 FINAL', () => {
     const call = fromMhz(101.0);
-    assert.equal(points(call, fromMhz(102.2)), 76);
+    assert.equal(points(call, fromMhz(102.2)), 84);
     assert.equal(offMhz(call, fromMhz(103.0)), 2.0);
-    assert.equal(points(call, fromMhz(103.0)), 60);
+    assert.equal(points(call, fromMhz(103.0)), 61);
   });
 });
 

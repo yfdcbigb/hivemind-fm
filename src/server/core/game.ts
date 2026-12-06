@@ -15,6 +15,7 @@ import type {
 } from '../../shared/api.ts';
 import {
   applyOnAirPlay,
+  broadcastNo,
   closesAtMs,
   dayNumber,
   displayedStreak,
@@ -22,6 +23,7 @@ import {
   streakLost,
 } from '../../shared/day.ts';
 import {
+  GREAT_GUESS_MIN,
   type Prior,
   band,
   blendMedian,
@@ -47,6 +49,7 @@ import {
   acquireLock,
   dayForPost,
   readDay,
+  readFirstDay,
   readListeners,
   readPlay,
   readTakes,
@@ -70,6 +73,8 @@ const info = (deps: Deps, line: string): void => (deps.log ?? console.log)(`[hfm
 
 export type BuildPlayInput = {
   day: number;
+  /** Player-facing broadcast number. */
+  no: number;
   record: PlayRecord;
   /** Real takes histogram (includes the player's take for on-air plays). */
   hist: readonly number[];
@@ -91,6 +96,7 @@ export const buildPlayResult = (i: BuildPlayInput): PlayResult => {
   return {
     type: 'play',
     day: i.day,
+    no: i.no,
     mode: record.mode,
     take: record.take,
     call: record.call,
@@ -137,7 +143,7 @@ export const userSummary = (
     played: u.played,
     avg: count > 0 ? Math.round(total / count) : null,
     best,
-    hits80: u.hits80 + (pending !== null && pending >= 80 ? 1 : 0),
+    hits80: u.hits80 + (pending !== null && pending >= GREAT_GUESS_MIN ? 1 : 0),
     onboarded: u.onboarded,
     subscribed: u.subscribed,
   };
@@ -166,12 +172,14 @@ const resultFor = async (
   userId: string,
   alreadyPlayed: boolean
 ): Promise<PlayResult> => {
-  const [hist, user] = await Promise.all([
+  const [hist, user, firstDay] = await Promise.all([
     readTakes(deps.redis, rec.day),
     readUser(deps.redis, userId),
+    readFirstDay(deps.redis),
   ]);
   return buildPlayResult({
     day: rec.day,
+    no: broadcastNo(rec.day, firstDay),
     record,
     hist,
     prior: priorOf(rec),
@@ -202,6 +210,7 @@ export const getInit = async (
     subredditName: viewer.subredditName ?? '',
     currentDay,
     day: null,
+    no: null,
     mode: 'notBroadcast',
     status: null,
     broadcast: null,
@@ -214,9 +223,10 @@ export const getInit = async (
   if (day === null || !rec) return base;
 
   const closed = rec.status === 'closed';
-  const [listeners, yesterdayRec] = await Promise.all([
+  const [listeners, yesterdayRec, firstDay] = await Promise.all([
     readListeners(redis, day),
     readDay(redis, day - 1),
+    readFirstDay(redis),
   ]);
 
   let user: UserSummary | null = null;
@@ -240,6 +250,7 @@ export const getInit = async (
     const yClosed = yesterdayRec.status === 'closed';
     yesterday = {
       day: yesterdayRec.day,
+      no: broadcastNo(yesterdayRec.day, firstDay),
       subject: yesterdayRec.broadcast.subject,
       poleA: yesterdayRec.broadcast.poleA,
       poleB: yesterdayRec.broadcast.poleB,
@@ -253,6 +264,7 @@ export const getInit = async (
   return {
     ...base,
     day,
+    no: broadcastNo(day, firstDay),
     mode: viewer.userId ? playMode(day, currentDay, closed) : 'loggedOut',
     status: closed ? 'closed' : 'live',
     broadcast: {
@@ -409,15 +421,18 @@ export const sharePlay = async (
   try {
     const result = await resultFor(deps, rec, record, userId, true);
     const name = viewer.username ?? 'someone';
+    // Before settlement this carries only the score and the absolute miss
+    // distance (shareText / appShareText enforce it, V3-A P0-4).
     const input: ShareInput = {
-      day: rec.day,
+      no: result.no,
       subject: rec.broadcast.subject,
       poleA: rec.broadcast.poleA,
       poleB: rec.broadcast.poleB,
       take: record.take,
       call: record.call,
+      t: result.t,
+      n: result.n,
       points: result.points,
-      bars: result.bars,
       statusLabel:
         record.mode === 'replay' ? 'REPLAY' : result.status === 'final' ? 'FINAL' : 'LIVE',
       streak: result.streak,
@@ -476,6 +491,7 @@ export const getLogbook = async (deps: Deps, viewer: Viewer): Promise<LogbookRes
   const { redis } = deps;
   const currentDay = dayNumber(deps.now());
   const entries: LogbookEntry[] = [];
+  const firstDay = await readFirstDay(redis);
   for (let d = currentDay - 1; d >= Math.max(1, currentDay - LOGBOOK_DAYS); d--) {
     const rec = await readDay(redis, d);
     if (!rec) continue;
@@ -483,6 +499,7 @@ export const getLogbook = async (deps: Deps, viewer: Viewer): Promise<LogbookRes
     const play = viewer.userId ? await readPlay(redis, d, viewer.userId) : null;
     entries.push({
       day: d,
+      no: broadcastNo(d, firstDay),
       subject: rec.broadcast.subject,
       poleA: rec.broadcast.poleA,
       poleB: rec.broadcast.poleB,

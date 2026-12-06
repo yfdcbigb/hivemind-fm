@@ -173,6 +173,14 @@ describe('dialLabels (the three dial markers)', () => {
     );
   });
 
+  test('V3-A: the crowd pill reads EST. under 20 real players, CROWD from 20', () => {
+    const above = (n: number) =>
+      region(dialLabels('reveal', 134, 130, 142, n), 'above').map((l) => l.text);
+    assert.deepEqual(above(1), ['EST. 102.2']);
+    assert.deepEqual(above(19), ['EST. 102.2']);
+    assert.deepEqual(above(20), ['CROWD 102.2']);
+  });
+
   test('call phase: YOUR GUESS pill above; the YOU label dodges the bare red needle below', () => {
     const all = dialLabels('call', 100, 140, null);
     const pill = region(all, 'above');

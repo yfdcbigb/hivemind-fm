@@ -5,6 +5,8 @@ import {
   type StreakState,
   applyOnAirPlay,
   broadcastHeader,
+  broadcastNo,
+  dayFromNo,
   closesAtMs,
   closesIn,
   dayLabel,
@@ -24,7 +26,8 @@ describe('§3.6 day number', () => {
     assert.equal(dayNumber(utc('2026-12-09T08:00:00Z')), 3);
     assert.equal(dayLabel(1), 'MON DEC 7');
     assert.equal(dayLabel(3), 'WED DEC 9');
-    assert.equal(broadcastHeader(3), 'BROADCAST #3 · WED DEC 9');
+    assert.equal(broadcastHeader(3, 3), 'BROADCAST #3 · WED DEC 9');
+    assert.equal(broadcastHeader(1, 0), 'BROADCAST #1 · SUN DEC 6');
     assert.equal(dayLabel(21), 'SUN DEC 27');
   });
 
@@ -114,5 +117,46 @@ describe('§3.6 streak', () => {
     assert.equal(streakLost(s, 6), false);
     assert.equal(displayedStreak(EMPTY_STREAK, 3), 0);
     assert.equal(streakLost(EMPTY_STREAK, 3), false);
+  });
+
+  test('V3-A P1-12: a play on internal day 0 (or below) counts at once', () => {
+    // Day 0 used to be the "never played" sentinel, so playing on day 0 showed "0 days · best 0".
+    const s = applyOnAirPlay(EMPTY_STREAK, 0);
+    assert.deepEqual(s, { streak: 1, maxStreak: 1, lastDay: 0 });
+    assert.equal(displayedStreak(s, 0), 1);
+    assert.equal(displayedStreak(s, 1), 1);
+    assert.deepEqual(applyOnAirPlay(s, 1), { streak: 2, maxStreak: 2, lastDay: 1 });
+    assert.deepEqual(playDays([-2, -1, 0]), { streak: 3, maxStreak: 3, lastDay: 0 });
+  });
+
+  test('same-day replay (dev reset) keeps the streak but never shows 0', () => {
+    assert.deepEqual(applyOnAirPlay({ streak: 0, maxStreak: 0, lastDay: 0 }, 0), {
+      streak: 1,
+      maxStreak: 1,
+      lastDay: 0,
+    });
+  });
+});
+
+describe('V3-A P1-13 broadcast numbering per install', () => {
+  test('#1 = first broadcast day of the install, counting up', () => {
+    assert.equal(broadcastNo(0, 0), 1);
+    assert.equal(broadcastNo(1, 0), 2);
+    assert.equal(broadcastNo(15, 15), 1);
+    assert.equal(broadcastNo(17, 15), 3);
+    assert.equal(broadcastNo(-3, -3), 1);
+  });
+
+  test('never #0 or negative', () => {
+    assert.equal(broadcastNo(0, null), 1);
+    assert.equal(broadcastNo(-5, null), 1);
+    assert.equal(broadcastNo(3, 5), 1);
+  });
+
+  test('dayFromNo inverts broadcastNo (mod queue form)', () => {
+    assert.equal(dayFromNo(1, 0, 4), 0);
+    assert.equal(dayFromNo(3, 15, 16), 17);
+    assert.equal(dayFromNo(2, null, 7), 8);
+    for (const d of [0, 3, 9]) assert.equal(dayFromNo(broadcastNo(d, 0), 0, 0), d);
   });
 });

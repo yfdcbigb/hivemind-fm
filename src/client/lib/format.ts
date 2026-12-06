@@ -10,22 +10,33 @@ import type {
 } from '../../shared/api.ts';
 import { broadcastHeader, closesAtMs, formatCountdown } from '../../shared/day.ts';
 import type { HistBin } from '../../shared/scoring.ts';
-import { TINY_CROWD_N, leanPlain } from '../../shared/copy.ts';
-import { formatFm, formula, furtherThan, leanOf } from '../../shared/scoring.ts';
+import { crowdIsAt, leanPlain, realPlayers } from '../../shared/copy.ts';
+import {
+  CURVE_DIV,
+  MISS_CUTOFF_MHZ,
+  MISS_FLOOR,
+  formatFm,
+  formula,
+  furtherThan,
+  isEstimate,
+  leanOf,
+} from '../../shared/scoring.ts';
 
 /** `1 listener` / `3 listeners` */
 export const plural = (n: number, word: string): string =>
   `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /**
- * The score formula filled in, shown small under the lead sentence (M2-C):
- * `Score = 100 − 20 × 1.2 MHz off = 76`.
+ * The score formula filled in, shown small under the lead sentence (V3-A curve):
+ * `Score = 100 × e^(−2.0²/8) = 61 (2.0 MHz off)`, the 8-point floor for a
+ * reasonable miss, or 0 beyond 6 MHz.
  */
 export const formulaLine = (call: number, t: number): string => {
   const f = formula(call, t);
-  return f.raw >= 0
-    ? `Score = 100 − 20 × ${f.offText} MHz off = ${f.points}`
-    : `Score = 100 − 20 × ${f.offText} MHz off, below zero, so 0`;
+  const expr = `Score = 100 × e^(−${f.offText}²/${CURVE_DIV})`;
+  if (f.kind === 'cutoff') return `${f.offText} MHz off: more than ${MISS_CUTOFF_MHZ} MHz, so 0`;
+  if (f.kind === 'floor') return `${expr} < ${MISS_FLOOR}, so the ${MISS_FLOOR}-point floor (${f.offText} MHz off)`;
+  return `${expr} = ${f.points} (${f.offText} MHz off)`;
 };
 
 export type StatusLabel = 'LIVE' | 'FINAL' | 'REPLAY';
@@ -35,17 +46,19 @@ export const statusLabel = (play: Pick<PlayResult, 'mode' | 'status'>): StatusLa
 
 /** Live vs final note under the score strip (§3.4, §6.4). */
 export const statusNotes = (
-  play: Pick<PlayResult, 'mode' | 'status' | 't' | 'points' | 'submitPoints' | 'closesAt'>,
+  play: Pick<PlayResult, 'mode' | 'status' | 't' | 'n' | 'points' | 'submitPoints' | 'closesAt'>,
   nowMs: number
 ): string[] => {
   if (play.mode === 'replay') {
     return [
       'PRACTICE · not scored',
-      `Compared with the crowd's final answer, ${formatFm(play.t)}.`,
+      isEstimate(play.n)
+        ? `Compared with the final crowd estimate, ${formatFm(play.t)} (${realPlayers(play.n)}).`
+        : `Compared with the crowd's final answer, ${formatFm(play.t)}.`,
     ];
   }
   if (play.status === 'final') {
-    const lines = [`FINAL · the crowd landed at ${formatFm(play.t)}`];
+    const lines = [`FINAL · ${crowdIsAt(play.t, play.n, false)}`];
     if (play.submitPoints !== play.points) {
       lines.push(`You had ${play.submitPoints} when you played.`);
     }
@@ -75,9 +88,15 @@ export const percentileLine = (
   return `You lean ${pole} harder than ${Math.round(further * 100)}% of players.`;
 };
 
-/** `EVERYONE'S OPINIONS · 214 players · CROWD = the middle` above the histogram (§6.4, M2-C). */
+/**
+ * Above the histogram (§6.4): `EVERYONE'S OPINIONS · 214 players · CROWD = the middle`.
+ * While the crowd is an estimate (n < 20 real players) the real count moves to
+ * the honest estimate line under it: `EVERYONE'S OPINIONS + HOUSE ESTIMATE · EST. = the middle`.
+ */
 export const chartHeader = (play: Pick<PlayResult, 'n'>): string =>
-  `EVERYONE'S OPINIONS · ${plural(play.n, 'player')}${play.n < TINY_CROWD_N ? ' so far' : ''} · CROWD = the middle`;
+  isEstimate(play.n)
+    ? "EVERYONE'S OPINIONS + HOUSE ESTIMATE · EST. = the middle"
+    : `EVERYONE'S OPINIONS · ${plural(play.n, 'player')} · CROWD = the middle`;
 
 export type BarHeights = { real: number; house: number };
 
@@ -98,7 +117,8 @@ export const yesterdayLine = (y: YesterdaySummary | null): string | null => {
   const head = `Yesterday: ${y.subject}`;
   if (y.tFinal === null) return `${head} · ${plural(y.n, 'player')} · result coming soon`;
   const you = y.yourFinal !== null ? ` · you scored ${y.yourFinal}` : '';
-  return `${head} → the crowd landed at ${formatFm(y.tFinal)} (${leanPlain(y.tFinal, y.poleA, y.poleB)})${you}`;
+  const crowd = isEstimate(y.n) ? 'crowd estimate' : 'the crowd landed at';
+  return `${head} · ${crowd} ${formatFm(y.tFinal)} (${leanPlain(y.tFinal, y.poleA, y.poleB)})${you}`;
 };
 
 /** Streak line for the splash; null if the player has never played. */
@@ -151,7 +171,7 @@ export type SplashView = {
 
 export const splashView = (init: InitResponse, nowMs: number): SplashView => {
   const yesterday = yesterdayLine(init.yesterday);
-  if (init.mode === 'notBroadcast' || init.day === null || !init.broadcast) {
+  if (init.mode === 'notBroadcast' || init.day === null || init.no === null || !init.broadcast) {
     return {
       lampOn: false,
       header: 'HIVEMIND FM',
@@ -171,8 +191,11 @@ export const splashView = (init: InitResponse, nowMs: number): SplashView => {
   const players = plural(init.listeners, 'player');
   let meta: string;
   if (closed) {
-    const final = play && play.status === 'final' ? `crowd landed at ${formatFm(play.t)} · ` : '';
-    meta = `OFF AIR · ${final}${players}`;
+    const final =
+      play && play.status === 'final'
+        ? `${isEstimate(play.n) ? 'crowd estimate' : 'crowd landed at'} ${formatFm(play.t)} · `
+        : '';
+    meta = `OFF AIR · ${final}${isEstimate(init.listeners) ? realPlayers(init.listeners) : players}`;
   } else {
     const left = init.closesAt === null ? '' : ` · closes in ${formatCountdown(init.closesAt - nowMs)}`;
     meta = `${players} so far${left}`;
@@ -184,13 +207,19 @@ export const splashView = (init: InitResponse, nowMs: number): SplashView => {
   else if (closed) button = { label: 'PRACTICE (NOT SCORED)', action: 'expand' };
   else button = { label: 'PLAY', action: 'expand' };
 
+  // Per-user (only the player who played sees it); "EST." while n < 20 real players.
+  const crowdNow = play
+    ? isEstimate(play.n)
+      ? `${play.status === 'final' ? 'crowd estimate' : 'expected crowd'} ${formatFm(play.t)} (est.)`
+      : `crowd ${play.status === 'final' ? 'landed at' : 'now at'} ${formatFm(play.t)}`
+    : '';
   const played = play
-    ? `You scored ${play.points}${statusLabel(play) === 'LIVE' ? ' so far' : statusLabel(play) === 'REPLAY' ? ' (practice)' : ''} · crowd ${play.status === 'final' ? 'landed at' : 'now at'} ${formatFm(play.t)}`
+    ? `You scored ${play.points}${statusLabel(play) === 'LIVE' ? ' so far' : statusLabel(play) === 'REPLAY' ? ' (practice)' : ''} · ${crowdNow}`
     : null;
 
   return {
     lampOn: !closed,
-    header: broadcastHeader(init.day),
+    header: broadcastHeader(init.no, init.day),
     subject: init.broadcast.subject,
     poleA: init.broadcast.poleA,
     poleB: init.broadcast.poleB,
@@ -218,7 +247,7 @@ export const logbookRow = (e: LogbookEntry): LogbookRowView => {
   const crowd =
     e.tFinal === null
       ? 'crowd still deciding'
-      : `crowd ${formatFm(e.tFinal)} (${leanPlain(e.tFinal, e.poleA, e.poleB)})`;
+      : `${isEstimate(e.n) ? 'crowd est.' : 'crowd'} ${formatFm(e.tFinal)} (${leanPlain(e.tFinal, e.poleA, e.poleB)})`;
   const you =
     e.yourFinal !== null
       ? `you scored ${e.yourFinal}`
@@ -232,10 +261,10 @@ export const logbookRow = (e: LogbookEntry): LogbookRowView => {
       ? { take: `you ${formatFm(e.yourTake)}`, call: `your guess ${formatFm(e.yourCall)}` }
       : null;
   return {
-    title: `#${e.day} ${e.subject}`,
+    title: `#${e.no} ${e.subject}`,
     crowd,
     you,
-    listeners: plural(e.n, 'player'),
+    listeners: e.tFinal !== null && isEstimate(e.n) ? realPlayers(e.n) : plural(e.n, 'player'),
     takeCall,
   };
 };

@@ -16,7 +16,7 @@ import {
   userSummary,
 } from './game.ts';
 import { KEYS, parseUserHash, readDay, readPlay, readUser } from './store.ts';
-import { histFromTakes, priorFromLean } from '../../shared/scoring.ts';
+import { formatFm, histFromTakes, priorFromLean } from '../../shared/scoring.ts';
 
 const alice = { userId: 't2_alice', username: 'alice' };
 const bob = { userId: 't2_bob', username: 'bob' };
@@ -60,6 +60,18 @@ describe('POST /api/submit', () => {
     assert.ok(!r400.ok && r400.code === 400);
     const r404 = await submitPlay(h, alice, 't3_spike', { take: 1, call: 1 });
     assert.ok(!r404.ok && r404.code === 404);
+  });
+
+  test('P1-12: the play counts for the streak at once, even on internal day 0 (#1)', async () => {
+    const h = harness(0);
+    const postId = await setupDay(h, 0);
+    const p = okValue(await submitPlay(h, alice, postId, { take: 134, call: 120 }));
+    assert.equal(p.no, 1);
+    assert.equal(p.streak, 1);
+    const init = await getInit(h, alice, postId);
+    assert.equal(init.no, 1);
+    assert.equal(init.user?.streak, 1);
+    assert.equal(init.user?.maxStreak, 1);
   });
 
   test('first listener: T blends house + you, pins shown, no percentile', async () => {
@@ -246,9 +258,16 @@ describe('POST /api/share', () => {
     const call = h.io.calls.find((c) => c.kind === 'user');
     assert.ok(call?.kind === 'user');
     assert.equal(call.parentId, (await readDay(h.redis, 3))?.commentId);
-    assert.ok(call.text.startsWith('📻 HIVEMIND FM #3 · Pineapple on pizza'));
+    assert.ok(call.text.startsWith('HIVEMIND FM #1 📻 '), call.text);
+    assert.ok(call.text.includes('Pineapple on pizza · '), call.text);
     assert.ok(call.text.includes('"ham needs a friend"'));
-    assert.ok(call.text.includes('(so far)!<'));
+    assert.ok(call.text.includes('(so far)'));
+    // P0-4: before settlement no crowd value, no guess, no spoiler block.
+    const live = okValue(await getSignal(h, alice, postId));
+    assert.ok(!call.text.includes('>!'), call.text);
+    assert.ok(!call.text.includes(formatFm(live.t)), call.text);
+    assert.ok(!call.text.includes('101.0'), call.text);
+    assert.equal(s.text, call.text);
     assert.equal((await readPlay(h.redis, 3, alice.userId))?.shared, true);
     const again = await sharePlay(h, alice, postId, {});
     assert.ok(!again.ok && again.code === 409);
@@ -264,8 +283,23 @@ describe('POST /api/share', () => {
     const s = okValue(await sharePlay(h, alice, postId, { why: 'secret why' }));
     assert.equal(s.mode, 'app');
     assert.equal(s.userError, 'USER scope not granted');
-    assert.ok(s.text.startsWith('u/alice played: opinion 101.4 (leans Delicacy) · guess for the crowd >!'));
+    assert.ok(s.text.startsWith('u/alice played HIVEMIND FM #1 📻 '), s.text);
     assert.ok(!s.text.includes('secret'));
+    assert.ok(!s.text.includes('>!'), s.text);
+    assert.ok(!s.text.includes('101.0'), s.text);
+    assert.match(s.text, /(missed the crowd by \d+\.\d MHz|hit the crowd dead on) \(so far\)/);
+  });
+
+  test('after settlement the FINAL share may show the crowd value (as a spoiler)', async () => {
+    const h = harness(3);
+    const postId = await setupDay(h, 3);
+    okValue(await submitPlay(h, alice, postId, { take: 134, call: 130 }));
+    h.at(4, 0, 1);
+    const closed = await closeDay(h, 3);
+    assert.ok(closed.status === 'closed');
+    const s = okValue(await sharePlay(h, alice, postId, {}));
+    assert.ok(s.text.includes('(final)'), s.text);
+    assert.ok(s.text.includes(`>!Crowd estimate ${formatFm(closed.tFinal)} · my guess 101.0!<`), s.text);
   });
 
   test('both fail → 502 and the play stays unshared', async () => {
@@ -417,7 +451,8 @@ describe('pure builders', () => {
   test('buildPlayResult: closed day uses T_final, not the live blend', () => {
     const r = buildPlayResult({
       day: 2,
-      record: { take: 120, call: 130, live: 50, final: 60, at: 0, mode: 'onair', shared: false },
+      no: 2,
+      record: { take: 120, call: 130, live: 50, final: 61, at: 0, mode: 'onair', shared: false },
       hist: histFromTakes([120, 160, 170]),
       prior: priorFromLean(50, 20),
       closed: true,
@@ -426,13 +461,13 @@ describe('pure builders', () => {
       alreadyPlayed: true,
     });
     assert.equal(r.t, 150);
-    assert.equal(r.points, 60);
+    assert.equal(r.points, 61);
     assert.equal(r.status, 'final');
-    assert.equal(r.finalPoints, 60);
+    assert.equal(r.finalPoints, 61);
     assert.equal(r.submitPoints, 50);
-    assert.equal(r.formula, '100 − 20 × 2.0 = 60');
+    assert.equal(r.formula, '100 × e^(−2.0²/8) = 61');
     assert.equal(r.band, 'SOME STATIC');
-    assert.equal(r.bars, 3);
+    assert.equal(r.bars, 4);
   });
 });
 

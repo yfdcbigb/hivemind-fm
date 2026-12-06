@@ -35,7 +35,9 @@ describe('ensureDay', () => {
     assert.equal(h.io.count('pinned'), 1);
     const post = h.io.calls[0];
     assert.ok(post?.kind === 'post');
-    assert.equal(post.title, '📻 HIVEMIND FM #3 — Pineapple on pizza: Crime or Delicacy?');
+    // First broadcast of this install → #1, whatever the internal day index is.
+    assert.equal(post.title, '📻 HIVEMIND FM #1 — Pineapple on pizza: Crime or Delicacy?');
+    assert.equal(await h.redis.hGet(KEYS.meta, 'firstDay'), '3');
 
     const rec = await readDay(h.redis, 3);
     assert.equal(rec?.postId, post.id);
@@ -92,7 +94,39 @@ describe('ensureDay', () => {
     assert.equal(pinned.length, 2);
     const text = pinned[1]?.text ?? '';
     assert.ok(text.startsWith('📻 BROADCAST #2: can you read the room?'));
-    assert.ok(text.includes('Yesterday #1 "Cereal is a soup": the crowd landed at'), text);
+    // Nobody played yesterday: the settled value is called an estimate, with the real numbers.
+    assert.ok(text.includes('Yesterday #1 "Cereal is a soup": the expected crowd landed at'), text);
+    assert.ok(text.includes('0 real players, house estimate 100% of weight'), text);
+  });
+
+  test('numbering starts at #1 even when the internal day is 0 or negative (P1-13)', async () => {
+    const h = harness(0);
+    await ensureDay(h, 0);
+    h.at(1, 0, 1);
+    await runDailyJobs(h);
+    h.at(2, 0, 1);
+    await runDailyJobs(h);
+    const titles = h.io.calls.flatMap((c) => (c.kind === 'post' ? [c.title] : []));
+    assert.equal(titles.length, 3);
+    assert.ok(titles[0]?.startsWith('📻 HIVEMIND FM #1 — '), titles[0]);
+    assert.ok(titles[1]?.startsWith('📻 HIVEMIND FM #2 — '), titles[1]);
+    assert.ok(titles[2]?.startsWith('📻 HIVEMIND FM #3 — '), titles[2]);
+    assert.equal(await h.redis.hGet(KEYS.meta, 'firstDay'), '0');
+    const pinned = h.io.calls.flatMap((c) => (c.kind === 'pinned' ? [c.text] : []));
+    assert.ok(pinned[0]?.startsWith('📻 BROADCAST #1:'), pinned[0]);
+    assert.ok(pinned[1]?.includes('Yesterday #1 '), pinned[1]);
+  });
+
+  test('an install that predates numbering keeps its first post as #1', async () => {
+    const h = harness(5);
+    // Days 3 and 4 were broadcast before firstDay existed.
+    await ensureDay(h, 3);
+    await ensureDay(h, 4);
+    await h.redis.hDel(KEYS.meta, ['firstDay']);
+    await ensureDay(h, 5);
+    const titles = h.io.calls.flatMap((c) => (c.kind === 'post' ? [c.title] : []));
+    assert.ok(titles[2]?.startsWith('📻 HIVEMIND FM #3 — '), titles[2]);
+    assert.equal(await h.redis.hGet(KEYS.meta, 'firstDay'), '3');
   });
 });
 
@@ -127,6 +161,7 @@ describe('pickBroadcast (§4.3) with Redis', () => {
     for (let d = 3; d <= 21; d++) {
       await h.redis.hSet(KEYS.used, { [`b${String(d).padStart(3, '0')}`]: String(d) });
     }
+    await h.redis.hSet(KEYS.meta, { firstDay: '1' });
     await ensureDay(h, 60);
     const post = h.io.calls.find((c) => c.kind === 'post');
     assert.ok(post?.kind === 'post');
@@ -143,7 +178,7 @@ describe('closeDay', () => {
     assert.equal((await closeDay(h, 9)).status, 'missing');
   });
 
-  test('§3.4: 76 LIVE at n = 30 → 60 FINAL at n = 212 with T_final 103.0', async () => {
+  test('§3.4: 84 LIVE at n = 30 → 61 FINAL at n = 212 with T_final 103.0', async () => {
     const h = harness(1, 14);
     await queueBroadcast(h.redis, 1, custom); // prior 50% / 20%
     await ensureDay(h, 1);
@@ -162,9 +197,9 @@ describe('closeDay', () => {
     if (!r.ok) return;
     assert.equal(r.value.n, 30);
     assert.equal(r.value.t, 142); // 102.2 FM
-    assert.equal(r.value.points, 76);
+    assert.equal(r.value.points, 84);
     assert.equal(r.value.status, 'live');
-    assert.equal(r.value.formula, '100 − 20 × 1.2 = 76');
+    assert.equal(r.value.formula, '100 × e^(−1.2²/8) = 84');
 
     // 182 more listeners all at 103.0 → n = 212.
     await h.redis.hIncrBy(KEYS.takes(1), '150', 182);
@@ -178,26 +213,26 @@ describe('closeDay', () => {
     assert.equal(closed.rescored, 1);
 
     const user = await readUser(h.redis, 't2_me');
-    assert.equal(user.totalFinal, 60);
+    assert.equal(user.totalFinal, 61);
     assert.equal(user.scored, 1);
-    assert.equal(user.best, 60);
+    assert.equal(user.best, 61);
     assert.equal(user.hits80, 0);
     const lb = await h.redis.zRange(KEYS.lb(1), 0, -1, { by: 'rank' });
-    assert.deepEqual(lb, [{ member: 't2_me', score: lbScore(60, h.now() - 10 * 3_600_000) }]);
+    assert.deepEqual(lb, [{ member: 't2_me', score: lbScore(61, h.now() - 10 * 3_600_000) }]);
 
     const final = h.io.calls.find((c) => c.kind === 'app');
     assert.ok(final?.kind === 'app');
     assert.equal(final.parentId, rec.commentId);
     assert.equal(
       final.text,
-      '🔒 FINAL: the crowd landed at 103.0 (leans RIGHT), 212 players. Best guess: u/me (60 pts).'
+      '🔒 FINAL: the crowd landed at 103.0 (leans RIGHT), 212 players. Best guess: u/me (61 pts).'
     );
     assert.ok(h.redis.expirations.has(KEYS.plays(1)));
     assert.ok(h.redis.expirations.has(KEYS.lb(1)));
 
     // Idempotent: a second close doesn't double-count.
     assert.equal((await closeDay(h, 1, { force: true })).status, 'already');
-    assert.equal((await readUser(h.redis, 't2_me')).totalFinal, 60);
+    assert.equal((await readUser(h.redis, 't2_me')).totalFinal, 61);
     assert.equal(h.io.count('app'), 1);
   });
 
@@ -226,7 +261,7 @@ describe('texts and helpers', () => {
       pinnedText(1, null),
       [
         "📻 BROADCAST #1: can you read the room? Guess where everyone else lands on today's question (your own opinion doesn't score).",
-        `Post your result as a reply to this comment and argue your case. The game's "Post my result" button does it for you.`,
+        `Post your result as a reply to this comment and argue your case. The game's "Post my result" button does it for you. Scores and the crowd's answer lock at 00:00 UTC.`,
       ].join('\n\n')
     );
   });
@@ -234,6 +269,7 @@ describe('texts and helpers', () => {
   test('pinnedText / finalText with the design example numbers', () => {
     const s = {
       day: 2,
+      no: 2,
       subject: 'Reclining your seat on a plane',
       t: 114,
       n: 186,
@@ -249,6 +285,20 @@ describe('texts and helpers', () => {
       finalText({ ...s, t: 150, n: 212, leanText: 'leans DELICACY' }),
       '🔒 FINAL: the crowd landed at 103.0 (leans DELICACY), 212 players. Best guess: u/abc (100 pts).'
     );
+  });
+
+  test('finalText / pinnedText under 20 real players say "expected crowd" with the real numbers', () => {
+    const s = { day: 2, no: 2, subject: 'S', t: 150, n: 1, leanText: 'leans DELICACY', topTuner: null };
+    assert.equal(
+      finalText(s),
+      '🔒 FINAL: the expected crowd landed at 103.0 (leans DELICACY): 1 real player, house estimate 91% of weight.'
+    );
+    assert.ok(pinnedText(3, s).includes('Yesterday #2 "S": the expected crowd landed at 103.0'));
+  });
+
+  test('pinnedText never contains a crowd value for today (P0-4)', () => {
+    const text = pinnedText(1, null);
+    assert.doesNotMatch(text, /\d+\.\d/);
   });
 
   test('lbScore: final·10000 + (1440 − minuteOfDay); earlier submit wins ties', () => {

@@ -41,9 +41,26 @@ export const dayLabel = (day: number): string => {
   return `${WEEKDAYS[d.getUTCDay()] ?? ''} ${MONTHS[d.getUTCMonth()] ?? ''} ${d.getUTCDate()}`;
 };
 
-/** `BROADCAST #3 · WED DEC 9` */
-export const broadcastHeader = (day: number): string =>
-  `BROADCAST #${day} · ${dayLabel(day)}`;
+/**
+ * Broadcast number shown to players (V3-A P1-13). The internal day index
+ * (`dayNumber`, used for Redis keys and the bundled schedule) is anchored to
+ * EPOCH_MS and can be 0 or negative for an install made before it. Players see
+ * the number counted from this installation's first broadcast day instead:
+ * `#1` = the first broadcast of the install. Never below 1.
+ */
+export const broadcastNo = (day: number, firstDay: number | null): number =>
+  Math.max(1, day - (firstDay ?? day) + 1);
+
+/**
+ * Inverse of broadcastNo for the mod queue form: broadcast number → internal
+ * day. Without a recorded first day, #1 is `currentDay`.
+ */
+export const dayFromNo = (no: number, firstDay: number | null, currentDay: number): number =>
+  (firstDay ?? currentDay) + no - 1;
+
+/** `BROADCAST #3 · WED DEC 9` (`no` = broadcastNo, `day` = internal day for the date). */
+export const broadcastHeader = (no: number, day: number): string =>
+  `BROADCAST #${no} · ${dayLabel(day)}`;
 
 /**
  * Countdown text for a remaining duration: `6h 12m`, `12m`, `<1m`.
@@ -77,24 +94,31 @@ export const playMode = (
 export type StreakState = {
   streak: number;
   maxStreak: number;
-  /** Last day with an on-air play; 0 = never played. */
-  lastDay: number;
+  /**
+   * Last day with an on-air play; null = never played. (Internal day indexes
+   * can be 0 or negative before EPOCH_MS, so 0 is a real day, not a sentinel.)
+   */
+  lastDay: number | null;
 };
 
-export const EMPTY_STREAK: StreakState = { streak: 0, maxStreak: 0, lastDay: 0 };
+export const EMPTY_STREAK: StreakState = { streak: 0, maxStreak: 0, lastDay: null };
 
-/** Streak update for an on-air play on day N (§3.6). */
+/**
+ * Streak update for an on-air play on day N (§3.6). The play counts at once:
+ * the streak goes up on submit and settlement never changes it. A second
+ * on-air play on the same day (dev reset) keeps the streak, but at least 1.
+ */
 export const applyOnAirPlay = (s: StreakState, day: number): StreakState => {
   let streak: number;
-  if (s.lastDay === day) streak = s.streak;
-  else if (s.lastDay === day - 1 && s.lastDay > 0) streak = s.streak + 1;
+  if (s.lastDay === day) streak = Math.max(1, s.streak);
+  else if (s.lastDay !== null && s.lastDay === day - 1) streak = s.streak + 1;
   else streak = 1;
   return { streak, maxStreak: Math.max(s.maxStreak, streak), lastDay: day };
 };
 
 /** Streak shown on screen: 0 once a day has been skipped. */
 export const displayedStreak = (s: StreakState, currentDay: number): number =>
-  s.lastDay > 0 && s.lastDay >= currentDay - 1 ? s.streak : 0;
+  s.lastDay !== null && s.lastDay >= currentDay - 1 ? s.streak : 0;
 
 /** True if the player had a streak that is now broken (show "Streak lost"). */
 export const streakLost = (s: StreakState, currentDay: number): boolean =>

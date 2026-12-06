@@ -28,18 +28,19 @@ const NOON = dayStartMs(DAY) + 12 * 3_600_000;
 const play = (over: Partial<PlayResult> = {}): PlayResult => ({
   type: 'play',
   day: DAY,
+  no: DAY,
   mode: 'onair',
   take: 134,
   call: 130,
   t: 142,
-  points: 76,
+  points: 84,
   band: 'SOME STATIC',
-  bars: 4,
+  bars: 5,
   status: 'live',
-  submitPoints: 76,
+  submitPoints: 84,
   finalPoints: null,
   offMhz: 1.2,
-  formula: '100 − 20 × 1.2 = 76',
+  formula: '100 × e^(−1.2²/8) = 84',
   n: 30,
   houseWeight: 0.25,
   hist: [],
@@ -74,6 +75,7 @@ const init = (over: Partial<InitResponse> = {}): InitResponse => ({
   subredditName: 'HivemindFM',
   currentDay: DAY,
   day: DAY,
+  no: DAY,
   mode: 'onair',
   status: 'live',
   broadcast: {
@@ -90,6 +92,7 @@ const init = (over: Partial<InitResponse> = {}): InitResponse => ({
   play: null,
   yesterday: {
     day: 2,
+    no: 2,
     subject: 'Reclining seat',
     poleA: 'Totally fine',
     poleB: 'Rude',
@@ -101,21 +104,27 @@ const init = (over: Partial<InitResponse> = {}): InitResponse => ({
   ...over,
 });
 
-describe('formulaLine (§3.3 worked examples, T = 102.2 FM, plain M2-C wording)', () => {
-  test('call 101.0 → 76', () => {
-    assert.equal(formulaLine(130, 142), 'Score = 100 − 20 × 1.2 MHz off = 76');
+describe('formulaLine (§3.3 worked examples, T = 102.2 FM, V3-A curve)', () => {
+  test('call 101.0 → 84', () => {
+    assert.equal(formulaLine(130, 142), 'Score = 100 × e^(−1.2²/8) = 84 (1.2 MHz off)');
   });
   test('call 102.2 → 100', () => {
-    assert.equal(formulaLine(142, 142), 'Score = 100 − 20 × 0.0 MHz off = 100');
+    assert.equal(formulaLine(142, 142), 'Score = 100 × e^(−0.0²/8) = 100 (0.0 MHz off)');
   });
-  test('call 98.0 → 16', () => {
-    assert.equal(formulaLine(100, 142), 'Score = 100 − 20 × 4.2 MHz off = 16');
+  test('call 100.2 → 61', () => {
+    assert.equal(formulaLine(122, 142), 'Score = 100 × e^(−2.0²/8) = 61 (2.0 MHz off)');
   });
-  test('call 95.0 → 0 (raw below zero)', () => {
-    assert.equal(formulaLine(70, 142), 'Score = 100 − 20 × 7.2 MHz off, below zero, so 0');
+  test('call 98.0 → 11', () => {
+    assert.equal(formulaLine(100, 142), 'Score = 100 × e^(−4.2²/8) = 11 (4.2 MHz off)');
   });
-  test('exactly 5.0 MHz off', () => {
-    assert.equal(formulaLine(192, 142), 'Score = 100 − 20 × 5.0 MHz off = 0');
+  test('exactly 5.0 MHz off → the 8-point floor', () => {
+    assert.equal(formulaLine(192, 142), 'Score = 100 × e^(−5.0²/8) < 8, so the 8-point floor (5.0 MHz off)');
+  });
+  test('exactly 6.0 MHz off still gets the floor', () => {
+    assert.equal(formulaLine(82, 142), 'Score = 100 × e^(−6.0²/8) < 8, so the 8-point floor (6.0 MHz off)');
+  });
+  test('call 95.0 (7.2 MHz off) → 0', () => {
+    assert.equal(formulaLine(70, 142), '7.2 MHz off: more than 6 MHz, so 0');
   });
 });
 
@@ -138,16 +147,26 @@ describe('status label and notes (§3.4)', () => {
   });
 
   test('final note shows the locked crowd and the old live score', () => {
-    const notes = statusNotes(play({ status: 'final', t: 150, points: 60, submitPoints: 76 }), NOON);
+    const notes = statusNotes(play({ status: 'final', t: 150, points: 61, submitPoints: 84 }), NOON);
     assert.deepEqual(notes, [
       'FINAL · the crowd landed at 103.0',
-      'You had 76 when you played.',
+      'You had 84 when you played.',
     ]);
+  });
+
+  test('final note while the crowd is still mostly the house estimate', () => {
+    const notes = statusNotes(play({ status: 'final', n: 3, points: 84, submitPoints: 84 }), NOON);
+    assert.deepEqual(notes, ['FINAL · the expected crowd landed at 102.2']);
   });
 
   test('replay note', () => {
     const notes = statusNotes(play({ mode: 'replay', status: 'final' }), NOON);
     assert.equal(notes[0], 'PRACTICE · not scored');
+    assert.equal(notes[1], "Compared with the crowd's final answer, 102.2.");
+    assert.equal(
+      statusNotes(play({ mode: 'replay', status: 'final', n: 1 }), NOON)[1],
+      'Compared with the final crowd estimate, 102.2 (1 real player).'
+    );
   });
 });
 
@@ -173,15 +192,16 @@ describe('percentileLine (§3.5)', () => {
 });
 
 describe('chart header and helpers (§6.4)', () => {
-  test('tiny crowd says "so far"', () => {
-    assert.equal(chartHeader({ n: 3 }), "EVERYONE'S OPINIONS · 3 players so far · CROWD = the middle");
+  test('under 20 real players the header names the house estimate (EST.)', () => {
+    assert.equal(chartHeader({ n: 3 }), "EVERYONE'S OPINIONS + HOUSE ESTIMATE · EST. = the middle");
+    assert.equal(chartHeader({ n: 19 }), "EVERYONE'S OPINIONS + HOUSE ESTIMATE · EST. = the middle");
   });
-  test('big crowd', () => {
+  test('20+ real players: normal CROWD wording', () => {
+    assert.equal(chartHeader({ n: 20 }), "EVERYONE'S OPINIONS · 20 players · CROWD = the middle");
     assert.equal(chartHeader({ n: 214 }), "EVERYONE'S OPINIONS · 214 players · CROWD = the middle");
   });
   test('singular player', () => {
     assert.equal(plural(1, 'player'), '1 player');
-    assert.equal(chartHeader({ n: 1 }), "EVERYONE'S OPINIONS · 1 player so far · CROWD = the middle");
   });
   test('chartHeights scales the tallest stack to maxPx', () => {
     const h = chartHeights(
@@ -210,7 +230,15 @@ describe('splash lines (§6.1)', () => {
   test('yesterday final', () => {
     assert.equal(
       yesterdayLine(init().yesterday),
-      'Yesterday: Reclining seat → the crowd landed at 99.4 (leans Rude) · you scored 81'
+      'Yesterday: Reclining seat · the crowd landed at 99.4 (leans Rude) · you scored 81'
+    );
+  });
+  test('yesterday final with a tiny crowd is called an estimate', () => {
+    const y = init().yesterday;
+    assert.ok(y);
+    assert.equal(
+      yesterdayLine({ ...y, n: 4, yourFinal: null }),
+      'Yesterday: Reclining seat · crowd estimate 99.4 (leans Rude)'
     );
   });
   test('yesterday not closed yet', () => {
@@ -252,8 +280,12 @@ describe('splashView states (§6.1)', () => {
   test('already played', () => {
     const v = splashView(init({ play: play() }), NOON);
     assert.equal(v.button.label, 'SEE MY RESULT');
-    assert.equal(v.played, 'You scored 76 so far · crowd now at 102.2');
+    assert.equal(v.played, 'You scored 84 so far · crowd now at 102.2');
     assert.deepEqual(v.markers, { take: 134, call: 130, t: 142 });
+  });
+  test('already played with under 20 real players: expected crowd (est.)', () => {
+    const v = splashView(init({ play: play({ n: 1 }) }), NOON);
+    assert.equal(v.played, 'You scored 84 so far · expected crowd 102.2 (est.)');
   });
   test('logged out', () => {
     const v = splashView(init({ mode: 'loggedOut', user: null }), NOON);
@@ -269,11 +301,28 @@ describe('splashView states (§6.1)', () => {
   });
   test('closed and played shows the final crowd', () => {
     const v = splashView(
-      init({ mode: 'replay', status: 'closed', play: play({ status: 'final', t: 150, points: 60 }) }),
+      init({ mode: 'replay', status: 'closed', play: play({ status: 'final', t: 150, points: 61 }) }),
       NOON
     );
     assert.equal(v.meta, 'OFF AIR · crowd landed at 103.0 · 214 players');
-    assert.equal(v.played, 'You scored 60 · crowd landed at 103.0');
+    assert.equal(v.played, 'You scored 61 · crowd landed at 103.0');
+  });
+  test('closed with a tiny crowd: estimate wording and real player count', () => {
+    const v = splashView(
+      init({
+        mode: 'replay',
+        status: 'closed',
+        listeners: 2,
+        play: play({ status: 'final', t: 150, points: 61, n: 2 }),
+      }),
+      NOON
+    );
+    assert.equal(v.meta, 'OFF AIR · crowd estimate 103.0 · 2 real players');
+    assert.equal(v.played, 'You scored 61 · crowd estimate 103.0 (est.)');
+  });
+  test('header uses the per-install broadcast number, not the internal day', () => {
+    const v = splashView(init({ no: 1 }), NOON);
+    assert.equal(v.header, 'BROADCAST #1 · WED DEC 9');
   });
   test('not a broadcast', () => {
     const v = splashView(init({ mode: 'notBroadcast', day: null, broadcast: null }), NOON);
@@ -285,6 +334,7 @@ describe('logbookRow (§6.7)', () => {
   test('closed day with a final score', () => {
     const r = logbookRow({
       day: 2,
+      no: 2,
       subject: 'Reclining seat',
       poleA: 'Totally fine',
       poleB: 'Rude',
@@ -309,6 +359,7 @@ describe('logbookRow (§6.7)', () => {
   test('live day', () => {
     const r = logbookRow({
       day: 3,
+      no: 3,
       subject: 'S',
       poleA: 'A',
       poleB: 'B',
@@ -330,6 +381,7 @@ describe('logbookRow (§6.7)', () => {
   test('replay play shows take/call with a replay tag', () => {
     const r = logbookRow({
       day: 1,
+      no: 1,
       subject: 'S',
       poleA: 'A',
       poleB: 'B',
@@ -345,6 +397,10 @@ describe('logbookRow (§6.7)', () => {
     });
     assert.equal(r.you, 'practice (not scored)');
     assert.deepEqual(r.takeCall, { take: 'you 88.0', call: 'your guess 108.0' });
+    // n = 4 real players: the final crowd is labelled an estimate.
+    assert.equal(r.crowd, 'crowd est. 98.0 (right in the middle)');
+    assert.equal(r.listeners, '4 real players');
+    assert.equal(r.title, '#1 S');
   });
 });
 

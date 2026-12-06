@@ -51,7 +51,7 @@ export const Reveal = ({ play, poleA, poleB, now, animate, meterRef, onNext }: R
         ))}
       </div>
       <button type="button" className="btn small" onClick={onNext}>
-        NEXT: POST YOUR RESULT ▼
+        NEXT: POST YOUR RESULT ↓
       </button>
     </section>
   );

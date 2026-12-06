@@ -33,6 +33,8 @@ export type UserSummary = {
 
 export type YesterdaySummary = {
   day: number;
+  /** Player-facing broadcast number (#1 = first broadcast of this install). */
+  no: number;
   subject: string;
   poleA: string;
   poleB: string;
@@ -59,6 +61,8 @@ export type InitResponse = {
   currentDay: number;
   /** Day of this post; null when the post is not a broadcast (e.g. spike posts). */
   day: number | null;
+  /** Player-facing broadcast number of this post (#1 = first broadcast of this install). */
+  no: number | null;
   mode: InitMode;
   status: DayStatus | null;
   broadcast: BroadcastSummary | null;
@@ -82,6 +86,8 @@ export type PlayStatus = 'live' | 'final';
 export type PlayResult = {
   type: 'play';
   day: number;
+  /** Player-facing broadcast number (#1 = first broadcast of this install). */
+  no: number;
   mode: PlayMode;
   take: number;
   call: number;
@@ -97,7 +103,7 @@ export type PlayResult = {
   finalPoints: number | null;
   /** d = |call − T| / 10 MHz */
   offMhz: number;
-  /** `100 − 20 × 1.2 = 76` */
+  /** `100 × e^(−1.2²/8) = 84` */
   formula: string;
   /** Real takes. */
   n: number;
@@ -137,6 +143,8 @@ export type ShareResponse = {
 
 export type LogbookEntry = {
   day: number;
+  /** Player-facing broadcast number. */
+  no: number;
   subject: string;
   poleA: string;
   poleB: string;

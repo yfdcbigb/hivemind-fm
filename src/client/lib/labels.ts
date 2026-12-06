@@ -23,6 +23,7 @@
  * below it. Two labels in a region always have a clean layout.
  */
 import { formatFm } from '../../shared/scoring.ts';
+import { crowdTag } from '../../shared/copy.ts';
 import { DIAL_W, xOf } from './dial.ts';
 
 export type LabelAnchor = 'middle' | 'start' | 'end';
@@ -219,9 +220,15 @@ const place = (
     return { ...p, kind, region, text: item ? item.text : null };
   });
 
-/** Pill texts (M2-C plain words): `YOU 101.4`, `YOUR GUESS 101.0`, `CROWD 102.2`. */
-export const pillText = (kind: DialLabelKind, p: number): string =>
-  `${kind === 'take' ? 'YOU' : kind === 'call' ? 'YOUR GUESS' : 'CROWD'} ${formatFm(p)}`;
+/**
+ * Pill texts (M2-C plain words): `YOU 101.4`, `YOUR GUESS 101.0`, `CROWD 102.2`.
+ * The crowd pill reads `EST. 99.7` while the crowd is mostly the house
+ * estimate (`n` real players < 20, V3-A); without `n` it says CROWD.
+ */
+export const pillText = (kind: DialLabelKind, p: number, n: number | null = null): string => {
+  const tag = kind === 'take' ? 'YOU' : kind === 'call' ? 'YOUR GUESS' : n === null ? 'CROWD' : crowdTag(n);
+  return `${tag} ${formatFm(p)}`;
+};
 
 /**
  * Marker labels for the dial in each mode:
@@ -237,7 +244,9 @@ export const dialLabels = (
   mode: DialLabelMode,
   take: number,
   call: number,
-  t: number | null
+  t: number | null,
+  /** Real players behind T (null = unknown → `CROWD`). */
+  n: number | null = null
 ): DialLabel[] => {
   const takeText = pillText('take', take);
   if (mode === 'call') {
@@ -249,7 +258,7 @@ export const dialLabels = (
   }
   if (mode === 'reveal' && t !== null) {
     return [
-      ...place('above', [input('crowd', t, pillText('crowd', t))], LANES_ABOVE),
+      ...place('above', [input('crowd', t, pillText('crowd', t, n))], LANES_ABOVE),
       ...place(
         'below',
         [input('call', call, pillText('call', call)), input('take', take, takeText)],

@@ -5,7 +5,15 @@
  * Rule: plain words first ("your opinion", "your guess for the crowd"),
  * radio flavour second (smaller, optional).
  */
-import { type Band, type Lean, formatFm, leanOf, offMhz } from './scoring.ts';
+import {
+  type Band,
+  type Lean,
+  formatFm,
+  houseWeight,
+  isEstimate,
+  leanOf,
+  offMhz,
+} from './scoring.ts';
 
 /** Plain score label per band (the radio band name stays as small flavour text). */
 export const BAND_LABEL: Record<Band, string> = {
@@ -21,14 +29,51 @@ export const bandLabel = (b: Band): string => BAND_LABEL[b];
 /** Player count under which the crowd is "tiny" (said honestly on the reveal). */
 export const TINY_CROWD_N = 5;
 
+// ---------- house estimate vs real players (V3-A P0-1) ----------
+
+/** Marker / readout tag for the crowd value: `EST.` while n < 20 real players, else `CROWD`. */
+export const crowdTag = (n: number): 'EST.' | 'CROWD' => (isEstimate(n) ? 'EST.' : 'CROWD');
+
+/** `EST. 99.7` / `CROWD 102.2` */
+export const crowdMarker = (t: number, n: number): string => `${crowdTag(n)} ${formatFm(t)}`;
+
+/** `1 real player` / `3 real players` */
+export const realPlayers = (n: number): string => `${n} real ${n === 1 ? 'player' : 'players'}`;
+
+/** House share of the blend in whole percent, from the scoring code (k / (k + n)). */
+export const housePct = (n: number): number => Math.round(houseWeight(n) * 100);
+
+/**
+ * Honest line with the real numbers, shown while the crowd value is an estimate:
+ * `1 real player · house estimate 91% of weight`. Null once n ≥ 20.
+ */
+export const estimateLine = (n: number): string | null =>
+  isEstimate(n) ? `${realPlayers(n)} · house estimate ${housePct(n)}% of weight` : null;
+
+/**
+ * Where the crowd value stands, lower-case, for use inside a sentence:
+ * - real crowd: `the crowd landed at 103.0` / `the crowd is at 102.2 so far`
+ * - estimate:   `the expected crowd landed at 99.7` / `the expected crowd is at 99.7 for now`
+ */
+export const crowdIsAt = (t: number, n: number, live: boolean): string => {
+  const v = formatFm(t);
+  if (isEstimate(n)) {
+    return live ? `the expected crowd is at ${v} for now` : `the expected crowd landed at ${v}`;
+  }
+  return live ? `the crowd is at ${v} so far` : `the crowd landed at ${v}`;
+};
+
+const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+
 /**
  * Lead sentence of the reveal:
- * `You guessed the crowd at 95.6. The crowd actually landed at 99.7. Off by 4.1.`
- * While the day is live the crowd can still move, so it says "(so far)".
+ * `You guessed the crowd at 95.6. The crowd landed at 99.7. Off by 4.1.`
+ * Live: `… The crowd is at 99.7 so far. …`. While the crowd is an estimate
+ * (n < 20 real players): `… The expected crowd is at 99.7 for now. …`.
  */
-export const revealSentence = (call: number, t: number, live: boolean): string => {
+export const revealSentence = (call: number, t: number, live: boolean, n: number): string => {
   const guess = `You guessed the crowd at ${formatFm(call)}.`;
-  const crowd = `The crowd actually landed at ${formatFm(t)}${live ? ' (so far)' : ''}.`;
+  const crowd = `${cap(crowdIsAt(t, n, live))}.`;
   const d = offMhz(call, t);
   const off = d === 0 ? 'Exactly right!' : `Off by ${d.toFixed(1)}.`;
   return `${guess} ${crowd} ${off}`;
@@ -41,8 +86,8 @@ const poleOf = (lean: Lean, poleA: string, poleB: string): string =>
  * Your opinion vs the crowd in plain words:
  * `You lean Sad leftovers; most people lean Elite breakfast.`
  * `You and most people both lean Elite breakfast.`
- * With a tiny crowd it says "the crowd so far" instead of "most people"
- * (the house estimate is still a big part of it).
+ * While the crowd is an estimate (n < 20 real players) it never says "most
+ * people": `You lean Sad leftovers. Expected crowd leans Elite breakfast.`
  */
 export const contrastLine = (
   take: number,
@@ -53,17 +98,25 @@ export const contrastLine = (
 ): string => {
   const you = leanOf(take);
   const crowd = leanOf(t);
-  const tiny = n < TINY_CROWD_N;
-  const them = tiny ? 'the crowd so far' : 'most people';
+  if (isEstimate(n)) {
+    if (you === crowd) {
+      if (you === 'centre') return 'You and the expected crowd are both right in the middle.';
+      return `You and the expected crowd both lean ${poleOf(you, poleA, poleB)}.`;
+    }
+    const youText = you === 'centre' ? "You're right in the middle." : `You lean ${poleOf(you, poleA, poleB)}.`;
+    const themText =
+      crowd === 'centre'
+        ? 'Expected crowd is right in the middle.'
+        : `Expected crowd leans ${poleOf(crowd, poleA, poleB)}.`;
+    return `${youText} ${themText}`;
+  }
   if (you === crowd) {
-    if (you === 'centre') return `You and ${them} are both right in the middle.`;
-    return `You and ${them} both lean ${poleOf(you, poleA, poleB)}.`;
+    if (you === 'centre') return 'You and most people are both right in the middle.';
+    return `You and most people both lean ${poleOf(you, poleA, poleB)}.`;
   }
   const youText = you === 'centre' ? "You're right in the middle" : `You lean ${poleOf(you, poleA, poleB)}`;
   const themText =
-    crowd === 'centre'
-      ? `${them} ${tiny ? 'is' : 'are'} right in the middle`
-      : `${them} ${tiny ? 'leans' : 'lean'} ${poleOf(crowd, poleA, poleB)}`;
+    crowd === 'centre' ? 'most people are right in the middle' : `most people lean ${poleOf(crowd, poleA, poleB)}`;
   return `${youText}; ${themText}.`;
 };
 

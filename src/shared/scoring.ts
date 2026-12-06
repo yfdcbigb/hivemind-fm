@@ -129,6 +129,15 @@ export const blendMedian = (
 export const houseWeight = (n: number, k: number = HOUSE_K): number =>
   k / (k + n);
 
+/**
+ * Below this many real players the crowd value is mostly the house estimate,
+ * so the UI calls it an estimate (`EST. 99.7`, "Expected crowd…", V3-A P0-1).
+ */
+export const EST_THRESHOLD = 20;
+
+/** True while the crowd value should be labelled an estimate (n real players < 20). */
+export const isEstimate = (n: number): boolean => n < EST_THRESHOLD;
+
 /** Plain median of the real takes in grid units (lower median for even n), or null. */
 export const realMedian = (hist: readonly number[]): number | null => {
   const n = histTotal(hist);
@@ -158,35 +167,67 @@ export const offSteps = (call: number, t: number): number => Math.abs(call - t);
 export const offMhz = (call: number, t: number): number =>
   offSteps(call, t) / 10;
 
-/** points = max(0, 100 − 2·|call − T|) = max(0, 100 − 20·d). */
+/** Width of the bell curve: points = 100 · e^(−d²/CURVE_DIV). */
+export const CURVE_DIV = 8;
+/** Floor for a "reasonable miss" (design §3.3 V3-A). */
+export const MISS_FLOOR = 8;
+/** The floor applies while d ≤ this many MHz; beyond it the score is 0. */
+export const MISS_CUTOFF_MHZ = 6;
+
+/** Raw curve value 100 · e^(−d²/8) before rounding and the floor (d in MHz). */
+export const curve = (d: number): number => 100 * Math.exp(-(d * d) / CURVE_DIV);
+
+/**
+ * Points for a miss of `steps` tenths of a MHz (design §3.3, V3-A kinder curve):
+ * flat near the target, steep in the middle, then a floor:
+ * - d ≤ 6 MHz: max(8, round(100 · e^(−d²/8)))
+ * - d > 6 MHz: 0 ("Way off")
+ */
+export const pointsForSteps = (steps: number): number => {
+  const s = Math.abs(steps);
+  if (s > MISS_CUTOFF_MHZ * 10) return 0;
+  // d² / 8 = steps² / 800, computed on integers so it's exact before exp.
+  return Math.max(MISS_FLOOR, Math.round(100 * Math.exp(-(s * s) / (100 * CURVE_DIV))));
+};
+
+/** points(call, T) with the curve above. Used for live, final and leaderboard scores. */
 export const points = (call: number, t: number): number =>
-  Math.max(0, 100 - 2 * offSteps(call, t));
+  pointsForSteps(offSteps(call, t));
+
+/** Band thresholds (points) matched to the curve: d ≤ 0.5 / ≤ 1.0 / ≤ 2.0 / ≤ 6.0 / beyond. */
+export const BAND_MIN = {
+  'LOCKED ON': 97,
+  'CLEAR SIGNAL': 88,
+  'SOME STATIC': 60,
+  'HEAVY STATIC': 1,
+} as const;
 
 export const band = (pts: number): Band => {
-  if (pts >= 96) return 'LOCKED ON';
-  if (pts >= 80) return 'CLEAR SIGNAL';
-  if (pts >= 50) return 'SOME STATIC';
-  if (pts >= 1) return 'HEAVY STATIC';
+  if (pts >= BAND_MIN['LOCKED ON']) return 'LOCKED ON';
+  if (pts >= BAND_MIN['CLEAR SIGNAL']) return 'CLEAR SIGNAL';
+  if (pts >= BAND_MIN['SOME STATIC']) return 'SOME STATIC';
+  if (pts >= BAND_MIN['HEAVY STATIC']) return 'HEAVY STATIC';
   return 'DEAD AIR';
 };
+
+/** "Great guess" threshold for the stats tile (final ≥ 80 ⇔ d ≤ 1.3 MHz). */
+export const GREAT_GUESS_MIN = 80;
 
 /** Signal bars = ceil(points / 20), 0..5. */
 export const signalBars = (pts: number): number =>
   Math.min(5, Math.max(0, Math.ceil(pts / 20)));
 
-/** `▮▮▮▮▯` for 4 bars. */
-export const barsText = (bars: number): string =>
-  '▮'.repeat(bars) + '▯'.repeat(Math.max(0, 5 - bars));
+export type FormulaKind = 'curve' | 'floor' | 'cutoff';
 
 export type Formula = {
   /** d in MHz, e.g. 1.2 */
   offMhz: number;
   /** `1.2` */
   offText: string;
-  /** Raw 100 − 20·d before the floor at 0 (may be negative). */
-  raw: number;
+  /** Which branch scored: the curve, the reasonable-miss floor, or beyond the cut-off. */
+  kind: FormulaKind;
   points: number;
-  /** `100 − 20 × 1.2 = 76`, or `100 − 20 × 7.2 < 0 → 0` */
+  /** `100 × e^(−1.2²/8) = 84`, `… → floor 8`, or `off by more than 6 MHz → 0` */
   text: string;
 };
 
@@ -195,13 +236,21 @@ export const formula = (call: number, t: number): Formula => {
   const steps = offSteps(call, t);
   const d = steps / 10;
   const offText = d.toFixed(1);
-  const raw = 100 - 2 * steps;
-  const pts = Math.max(0, raw);
-  const text =
-    raw >= 0
-      ? `100 − 20 × ${offText} = ${pts}`
-      : `100 − 20 × ${offText} < 0 → 0`;
-  return { offMhz: d, offText, raw, points: pts, text };
+  const pts = pointsForSteps(steps);
+  const expr = `100 × e^(−${offText}²/${CURVE_DIV})`;
+  let kind: FormulaKind;
+  let text: string;
+  if (d > MISS_CUTOFF_MHZ) {
+    kind = 'cutoff';
+    text = `off by more than ${MISS_CUTOFF_MHZ} MHz → 0`;
+  } else if (Math.round(curve(d)) < MISS_FLOOR) {
+    kind = 'floor';
+    text = `${expr} < ${MISS_FLOOR} → ${MISS_FLOOR} (floor)`;
+  } else {
+    kind = 'curve';
+    text = `${expr} = ${pts}`;
+  }
+  return { offMhz: d, offText, kind, points: pts, text };
 };
 
 // ---------- take percentile (§3.5) ----------

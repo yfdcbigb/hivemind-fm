@@ -8,12 +8,12 @@ import {
   savePinnedComment,
   spikeLog,
 } from '../core/spike';
-import { dayNumber } from '../../shared/day';
+import { broadcastNo, dayNumber } from '../../shared/day';
 import { formatFm } from '../../shared/scoring';
 import { closeDay, ensureDay, errorText } from '../core/days';
 import { realDeps } from '../core/deps';
 import { devResetPlay } from '../core/game';
-import { dayForPost } from '../core/store';
+import { dayForPost, readBroadcastNo, readFirstDay } from '../core/store';
 
 export const menu = new Hono();
 
@@ -140,13 +140,14 @@ menu.post('/post-today', async (c) => {
   const day = dayNumber(deps.now());
   try {
     const r = await ensureDay(deps, day);
+    const no = await readBroadcastNo(deps.redis, day);
     if (r.status === 'busy') {
-      return c.json<UiResponse>({ showToast: `Broadcast #${day} is being created — try again in a minute` });
+      return c.json<UiResponse>({ showToast: `Broadcast #${no} is being created — try again in a minute` });
     }
     const verb = r.status === 'exists' ? 'already on air' : 'posted';
     const pinned = r.commentId ? '' : ' (pinned comment failed — retry later)';
     return c.json<UiResponse>({
-      showToast: { text: `Broadcast #${day} ${verb}${pinned}`, appearance: 'success' },
+      showToast: { text: `Broadcast #${no} ${verb}${pinned}`, appearance: 'success' },
       ...(r.permalink ? { navigateTo: r.permalink } : {}),
     });
   } catch (error) {
@@ -156,8 +157,11 @@ menu.post('/post-today', async (c) => {
 });
 
 /** Opens the queue form (fields validated by parseQueuedBroadcast). */
-menu.post('/queue-broadcast', (c) => {
-  const nextDay = dayNumber(realDeps().now()) + 1;
+menu.post('/queue-broadcast', async (c) => {
+  const deps = realDeps();
+  const nextDay = dayNumber(deps.now()) + 1;
+  // The form talks in broadcast numbers (#1 = first broadcast of this install).
+  const nextNo = broadcastNo(nextDay, await readFirstDay(deps.redis));
   return c.json<UiResponse>({
     showForm: {
       name: 'queueBroadcast',
@@ -166,7 +170,7 @@ menu.post('/queue-broadcast', (c) => {
         description: 'Overrides the bundled topic for that day (no redeploy).',
         acceptLabel: 'Queue',
         fields: [
-          { type: 'number', name: 'day', label: 'Broadcast #', defaultValue: nextDay, required: true },
+          { type: 'number', name: 'day', label: 'Broadcast #', defaultValue: nextNo, required: true },
           { type: 'string', name: 'subject', label: 'Subject (≤ 40 chars)', required: true },
           { type: 'string', name: 'poleA', label: 'Pole A, left / 88.0 (≤ 20 chars)', required: true },
           { type: 'string', name: 'poleB', label: 'Pole B, right / 108.0 (≤ 20 chars)', required: true },
@@ -189,8 +193,9 @@ menu.post('/close-day', async (c) => {
       return c.json<UiResponse>({ showToast: 'This post is not a Hivemind FM broadcast' });
     }
     const r = await closeDay(deps, day, { force: true });
+    const no = await readBroadcastNo(deps.redis, day);
     if (r.status === 'closed' || r.status === 'already') {
-      const verb = r.status === 'closed' ? `Closed #${day}` : `#${day} was already closed`;
+      const verb = r.status === 'closed' ? `Closed #${no}` : `#${no} was already closed`;
       return c.json<UiResponse>({
         showToast: {
           text: `${verb}: crowd ${formatFm(r.tFinal)} FM, ${r.nFinal} listeners${r.status === 'closed' ? `, ${r.rescored} rescored` : ''}`,
@@ -198,7 +203,7 @@ menu.post('/close-day', async (c) => {
         },
       });
     }
-    return c.json<UiResponse>({ showToast: `Close #${day}: ${r.status}` });
+    return c.json<UiResponse>({ showToast: `Close #${no}: ${r.status}` });
   } catch (error) {
     console.error('[hfm] close-day failed', error);
     return c.json<UiResponse>({ showToast: `Close day failed: ${errorText(error)}` });
@@ -218,13 +223,14 @@ menu.post('/dev-reset-play', async (c) => {
   try {
     const req = await c.req.json<MenuItemRequest>();
     const r = await devResetPlay(deps, context.userId, req.targetId);
+    const no = 'day' in r ? await readBroadcastNo(deps.redis, r.day) : 0;
     const text =
       r.status === 'reset'
-        ? `Dev: your play on #${r.day} was removed${r.wasOnAir ? ` (vote taken out, ${r.n} left)` : ''}. Reopen the post to play again.`
+        ? `Dev: your play on #${no} was removed${r.wasOnAir ? ` (vote taken out, ${r.n} left)` : ''}. Reopen the post to play again.`
         : r.status === 'none'
-          ? `Dev: you have no play on #${r.day}`
+          ? `Dev: you have no play on #${no}`
           : r.status === 'closed'
-            ? `Dev: #${r.day} is closed; reset only works on a live day`
+            ? `Dev: #${no} is closed; reset only works on a live day`
             : r.status === 'loggedOut'
               ? 'Dev: log in first'
               : 'Dev: this post is not a Hivemind FM broadcast';

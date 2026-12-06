@@ -10,6 +10,8 @@ type DialProps = {
   call: number;
   /** Crowd target T (reveal only). */
   t: number | null;
+  /** Real players behind T: the CROWD pill reads EST. while n < 20 (V3-A). */
+  n?: number | null;
   /** When true the crowd marker sits at T; before that it waits at the call (sweep). */
   sweep?: boolean;
   /** Listener pins (every real take) while n < 20. */
@@ -123,6 +125,7 @@ export const Dial = ({
   take,
   call,
   t,
+  n = null,
   sweep = false,
   pins = null,
   hint = false,
@@ -149,7 +152,7 @@ export const Dial = ({
     return r ? posFromClientX(clientX, r.left, r.width) : value;
   };
 
-  const labels = dialLabels(mode, take, call, t);
+  const labels = dialLabels(mode, take, call, t, n);
   const label = (kind: DialLabel['kind']): DialLabel | undefined => labels.find((l) => l.kind === kind);
   const crowdLabel = label('crowd');
   const callLabel = label('call');

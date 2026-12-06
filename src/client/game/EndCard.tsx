@@ -2,7 +2,8 @@ import { navigateTo } from '@devvit/web/client';
 import { useState } from 'react';
 import type { InitResponse, PlayResult, ShareResponse, SubscribeResponse } from '../../shared/api';
 import { whyPlaceholder } from '../../shared/copy';
-import { WHY_MAX, sanitizeWhy, shareText } from '../../shared/share';
+import { GREAT_GUESS_MIN } from '../../shared/scoring';
+import { WHY_MAX, sanitizeWhy, shareText, unescapeMarkdown } from '../../shared/share';
 import { apiPost } from '../api';
 import { toast } from '../toast';
 import { absoluteUrl, lamps, nextBroadcastIn, postUrl, statusLabel, subredditUrl } from '../lib/format';
@@ -21,7 +22,7 @@ type JoinState = 'idle' | 'joining' | 'joined' | 'visit';
 /** Reply preview: Reddit `>!spoiler!<` segments are shown as a spoiler block, not raw markup. */
 const Preview = ({ text, label }: { text: string; label?: string }) => (
   <div className="preview" aria-label={label}>
-    {text.split(/(>!.*?!<)/s).map((part, i) =>
+    {unescapeMarkdown(text).split(/(>!.*?!<)/s).map((part, i) =>
       part.startsWith('>!') && part.endsWith('!<') ? (
         <span key={i} className="spoiler" title="Hidden as a spoiler on Reddit">
           {part.slice(2, -2)}
@@ -108,14 +109,15 @@ export const EndCard = ({ init, play, now, animate, onLogbook }: EndCardProps) =
   const clean = sanitizeWhy(why);
   const preview = b
     ? shareText({
-        day: play.day,
+        no: play.no,
         subject: b.subject,
         poleA: b.poleA,
         poleB: b.poleB,
         take: play.take,
         call: play.call,
+        t: play.t,
+        n: play.n,
         points: play.points,
-        bars: play.bars,
         statusLabel: label,
         streak: play.streak,
         why: clean.ok ? clean.why : '',
@@ -154,7 +156,7 @@ export const EndCard = ({ init, play, now, animate, onLogbook }: EndCardProps) =
     <section className="card flex flex-col gap-3">
       <div className="end-head num">
         <span>
-          #{play.day} · {play.points} PTS{label === 'LIVE' ? ' SO FAR' : label === 'REPLAY' ? ' · PRACTICE' : ' · FINAL'}
+          #{play.no} · {play.points} PTS{label === 'LIVE' ? ' SO FAR' : label === 'REPLAY' ? ' · PRACTICE' : ' · FINAL'}
         </span>
         <SignalBars bars={play.bars} />
       </div>
@@ -190,9 +192,12 @@ export const EndCard = ({ init, play, now, animate, onLogbook }: EndCardProps) =
             <b>{user.best ?? '—'}</b>
             <span>Best</span>
           </div>
-          <div className="tile">
+          <div
+            className="tile"
+            title={`Great guesses: days you scored ${GREAT_GUESS_MIN} points or more (within about 1.3 MHz of the crowd)`}
+          >
             <b>{user.hits80}</b>
-            <span>Hits ≥80</span>
+            <span className="tile-2l">Great guesses ({GREAT_GUESS_MIN}+ pts)</span>
           </div>
         </div>
       )}
@@ -230,7 +235,7 @@ export const EndCard = ({ init, play, now, animate, onLogbook }: EndCardProps) =
             disabled={share.kind === 'posting'}
           />
           {!clean.ok && <p className="err">{clean.error}</p>}
-          <Preview text={preview} label="Reply preview (the score is hidden as a spoiler)" />
+          <Preview text={preview} label="Reply preview" />
           <button
             type="button"
             className="btn primary"

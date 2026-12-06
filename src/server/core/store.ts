@@ -7,7 +7,7 @@ import {
   type BroadcastSource,
   parseBroadcastJson,
 } from '../../shared/broadcasts.ts';
-import type { PlayMode, StreakState } from '../../shared/day.ts';
+import { type PlayMode, type StreakState, broadcastNo } from '../../shared/day.ts';
 import { histFromHash, isGridPos } from '../../shared/scoring.ts';
 import type { RedisLike } from './types.ts';
 
@@ -163,22 +163,61 @@ export type UserRecord = StreakState & {
   subscribed: boolean;
 };
 
-export const parseUserHash = (h: Record<string, string>): UserRecord => ({
-  name: h['name'] ?? '',
-  streak: int(h['streak']) ?? 0,
-  maxStreak: int(h['maxStreak']) ?? 0,
-  lastDay: int(h['lastDay']) ?? 0,
-  played: int(h['played']) ?? 0,
-  totalFinal: int(h['totalFinal']) ?? 0,
-  scored: int(h['scored']) ?? 0,
-  best: int(h['best']),
-  hits80: int(h['hits80']) ?? 0,
-  onboarded: h['onboarded'] === '1',
-  subscribed: h['subscribed'] === '1',
-});
+export const parseUserHash = (h: Record<string, string>): UserRecord => {
+  const lastDay = int(h['lastDay']);
+  // A recorded on-air day means at least a 1-day streak. Heals records written
+  // when day 0 was mistaken for "never played" (V3-A P1-12).
+  const streak = Math.max(int(h['streak']) ?? 0, lastDay === null ? 0 : 1);
+  return {
+    name: h['name'] ?? '',
+    streak,
+    maxStreak: Math.max(int(h['maxStreak']) ?? 0, streak),
+    lastDay,
+    played: int(h['played']) ?? 0,
+    totalFinal: int(h['totalFinal']) ?? 0,
+    scored: int(h['scored']) ?? 0,
+    best: int(h['best']),
+    hits80: int(h['hits80']) ?? 0,
+    onboarded: h['onboarded'] === '1',
+    subscribed: h['subscribed'] === '1',
+  };
+};
 
 export const readUser = async (redis: RedisLike, userId: string): Promise<UserRecord> =>
   parseUserHash(await redis.hGetAll(KEYS.user(userId)));
+
+// ---------- broadcast numbering (V3-A P1-13) ----------
+
+/** `hfm:meta.firstDay`: internal day of this installation's first broadcast (#1). */
+export const readFirstDay = async (redis: RedisLike): Promise<number | null> =>
+  int(await redis.hGet(KEYS.meta, 'firstDay'));
+
+/** How far back ensureFirstDay looks for broadcasts made before numbering existed. */
+export const FIRST_DAY_SCAN = 60;
+
+/**
+ * Sets `hfm:meta.firstDay` once and never changes it afterwards. Called by
+ * ensureDay (install trigger, crons, mod menu) before it numbers a post.
+ * The first time, it starts from `day` (or the older `lastEnsuredDay` of an
+ * install that predates numbering) and walks back over existing day records,
+ * so posts made before this field existed keep a stable number. Returns it.
+ */
+export const ensureFirstDay = async (redis: RedisLike, day: number): Promise<number> => {
+  const existing = await readFirstDay(redis);
+  if (existing !== null) return existing;
+  const lastEnsured = int(await redis.hGet(KEYS.meta, 'lastEnsuredDay'));
+  let first = lastEnsured === null ? day : Math.min(day, lastEnsured);
+  for (let i = 0; i < FIRST_DAY_SCAN; i++) {
+    if (!(await redis.hGet(KEYS.day(first - 1), 'broadcast'))) break;
+    first--;
+  }
+  await redis.hSet(KEYS.meta, { firstDay: String(first) });
+  return first;
+};
+
+/** Player-facing broadcast number for an internal day (#1 = first broadcast of the install). */
+export const readBroadcastNo = async (redis: RedisLike, day: number): Promise<number> =>
+  broadcastNo(day, await readFirstDay(redis));
 
 // ---------- locks ----------
 

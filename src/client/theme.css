@@ -36,8 +36,15 @@
   --lamp-on: #7bc74d;
   --lamp-off: #4a3b30;
 
-  --font-display: 'Archivo Black', 'Arial Black', 'Helvetica Neue', system-ui, sans-serif;
-  --font-body: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  /*
+   * Symbol fallbacks: the bundled Archivo Black subset has no arrows/shapes
+   * (◄ ► ✓ …) and Arial Black lacks most of them, so name fonts that do,
+   * per platform, before the generic family (Windows Chrome showed tofu).
+   */
+  --font-symbols: 'Segoe UI Symbol', 'Segoe UI Emoji', 'Apple Symbols', 'Apple Color Emoji',
+    'Noto Sans Symbols 2', 'Noto Sans Symbols', 'Noto Color Emoji', 'DejaVu Sans';
+  --font-display: 'Archivo Black', 'Arial Black', 'Helvetica Neue', system-ui, var(--font-symbols), sans-serif;
+  --font-body: system-ui, -apple-system, 'Segoe UI', Roboto, var(--font-symbols), sans-serif;
   --outline: 3px solid var(--ink);
   --outline-sm: 2px solid var(--ink);
   --shadow: 4px 4px 0 var(--ink);
