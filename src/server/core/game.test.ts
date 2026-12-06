@@ -7,9 +7,11 @@ import {
   getInit,
   getLogbook,
   getSignal,
+  markOnboarded,
   parseSubmitBody,
   sharePlay,
   submitPlay,
+  subscribeUser,
   userSummary,
 } from './game.ts';
 import { KEYS, parseUserHash, readDay, readPlay, readUser } from './store.ts';
@@ -313,6 +315,77 @@ describe('GET /api/logbook', () => {
     assert.equal(lb.topTuners[0]?.rank, 1);
     assert.ok((lb.topTuners[0]?.points ?? 0) >= (lb.topTuners[1]?.points ?? 0));
     assert.equal(lb.topTuners[0]?.name, 'alice');
+  });
+
+  test('rows carry your take and call (§6.7); null when you did not play', async () => {
+    const h = harness(1);
+    h.at(1, 9);
+    const p1 = await setupDay(h, 1);
+    okValue(await submitPlay(h, alice, p1, { take: 134, call: 120 }));
+    h.at(2, 9);
+    await setupDay(h, 2);
+    h.at(3, 8);
+    const lb = await getLogbook(h, alice);
+    const d1 = lb.entries.find((e) => e.day === 1);
+    const d2 = lb.entries.find((e) => e.day === 2);
+    assert.equal(d1?.yourTake, 134);
+    assert.equal(d1?.yourCall, 120);
+    assert.equal(d1?.yourReplay, false);
+    assert.equal(d2?.yourTake, null);
+    assert.equal(d2?.yourCall, null);
+    const anonLb = await getLogbook(h, anon);
+    assert.equal(anonLb.entries.find((e) => e.day === 1)?.yourTake, null);
+  });
+});
+
+describe('onboarding flag (§6.2)', () => {
+  test('POST /api/onboarded sets it in the user hash; init reads it', async () => {
+    const h = harness(3);
+    const postId = await setupDay(h, 3);
+    assert.equal((await getInit(h, alice, postId)).user?.onboarded, false);
+    const r = okValue(await markOnboarded(h, alice));
+    assert.equal(r.onboarded, true);
+    assert.equal((await readUser(h.redis, 't2_alice')).onboarded, true);
+    assert.equal((await getInit(h, alice, postId)).user?.onboarded, true);
+    const r401 = await markOnboarded(h, anon);
+    assert.ok(!r401.ok && r401.code === 401);
+  });
+
+  test('finishing a play also marks the player onboarded', async () => {
+    const h = harness(3);
+    const postId = await setupDay(h, 3);
+    okValue(await submitPlay(h, bob, postId, { take: 100, call: 100 }));
+    assert.equal((await readUser(h.redis, 't2_bob')).onboarded, true);
+  });
+});
+
+describe('POST /api/subscribe (§6.5)', () => {
+  const carol = { userId: 't2_carol', username: 'carol', subredditName: 'hivemind_fm_dev' };
+
+  test('subscribes as the user, remembers it, echoes the current subreddit', async () => {
+    const h = harness(3);
+    const postId = await setupDay(h, 3);
+    const r = okValue(await subscribeUser(h, carol));
+    assert.deepEqual(r, { type: 'subscribe', ok: true, subredditName: 'hivemind_fm_dev', error: null });
+    assert.equal(h.io.count('subscribe'), 1);
+    const init = await getInit(h, carol, postId);
+    assert.equal(init.user?.subscribed, true);
+    assert.equal(init.subredditName, 'hivemind_fm_dev');
+  });
+
+  test('API failure → ok:false with the error (client falls back to VISIT)', async () => {
+    const h = harness(3);
+    h.io.failSubscribe = true;
+    const r = okValue(await subscribeUser(h, carol));
+    assert.equal(r.ok, false);
+    assert.match(r.error ?? '', /SUBSCRIBE_TO_SUBREDDIT/);
+    assert.equal((await readUser(h.redis, 't2_carol')).subscribed, false);
+  });
+
+  test('401 when logged out', async () => {
+    const h = harness(3);
+    const r = await subscribeUser(h, anon);
+    assert.ok(!r.ok && r.code === 401);
   });
 });
 

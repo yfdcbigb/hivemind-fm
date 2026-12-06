@@ -5,8 +5,10 @@ import type {
   ErrorResponse,
   InitResponse,
   LogbookResponse,
+  OnboardedResponse,
   PlayResult,
   ShareResponse,
+  SubscribeResponse,
   SpikeRedisCheck,
   SpikeReplyResponse,
   SpikeStatusResponse,
@@ -24,8 +26,10 @@ import {
   getInit,
   getLogbook,
   getSignal,
+  markOnboarded,
   sharePlay,
   submitPlay,
+  subscribeUser,
 } from '../core/game';
 
 export const api = new Hono();
@@ -110,6 +114,32 @@ api.get('/logbook', async (c) => {
     return c.json<LogbookResponse>(await getLogbook(realDeps(), currentViewer()));
   } catch (error) {
     console.error('[hfm] logbook failed', error);
+    return c.json<ErrorResponse>({ status: 'error', message: errorMessage(error) }, 500);
+  }
+});
+
+/** First-play onboarding done (§6.2): sets `onboarded` in the user hash. */
+api.post('/onboarded', async (c) => {
+  try {
+    const r = await markOnboarded(realDeps(), currentViewer());
+    return r.ok
+      ? c.json<OnboardedResponse>(r.value)
+      : c.json<ErrorResponse>(failure(r), r.code);
+  } catch (error) {
+    console.error('[hfm] onboarded failed', error);
+    return c.json<ErrorResponse>({ status: 'error', message: errorMessage(error) }, 500);
+  }
+});
+
+/** JOIN r/<current subreddit> as the user (§6.5); ok:false → client shows VISIT. */
+api.post('/subscribe', async (c) => {
+  try {
+    const r = await subscribeUser(realDeps(), currentViewer());
+    return r.ok
+      ? c.json<SubscribeResponse>(r.value)
+      : c.json<ErrorResponse>(failure(r), r.code);
+  } catch (error) {
+    console.error('[hfm] subscribe failed', error);
     return c.json<ErrorResponse>({ status: 'error', message: errorMessage(error) }, 500);
   }
 });

@@ -30,9 +30,9 @@ const daily = async (source: string) => {
 
 /**
  * Catch-up cron: ensureDay(today) + closeDay(yesterday), both idempotent.
- * Spike (A3): cron is temporarily every 5 min in devvit.json and still counts
- * runs for GET /api/spike/status.
- * TODO(platform-spike): revert cron to every 30 min once A3 is confirmed.
+ * Every 30 min (devvit.json). A3 was confirmed on playtest (UTC, fires for the
+ * unpublished app); the cheap spike log line + counter stay for
+ * GET /api/spike/status.
  */
 scheduler.post('/ensure', async (c) => {
   const now = new Date().toISOString();

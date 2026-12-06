@@ -54,4 +54,7 @@ export const redditIO: RedditIO = {
 
   replyAsApp: (parentId, text) => reply(parentId, text, 'APP'),
   replyAsUser: (parentId, text) => reply(parentId, text, 'USER'),
+
+  // Runs as the user by default; needs permissions.reddit.asUser SUBSCRIBE_TO_SUBREDDIT.
+  subscribeToCurrentSubreddit: () => reddit.subscribeToCurrentSubreddit(),
 };

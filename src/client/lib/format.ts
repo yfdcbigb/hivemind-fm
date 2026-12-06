@@ -226,6 +226,8 @@ export type LogbookRowView = {
   crowd: string;
   you: string;
   listeners: string;
+  /** `your take 101.4` / `your call 101.0`, or null if you didn't play that day. */
+  takeCall: { take: string; call: string } | null;
 };
 
 export const logbookRow = (e: LogbookEntry): LogbookRowView => {
@@ -238,11 +240,21 @@ export const logbookRow = (e: LogbookEntry): LogbookRowView => {
       ? `you ${e.yourFinal}`
       : e.yourLive !== null
         ? `you ${e.yourLive} LIVE`
-        : 'not played';
+        : e.yourReplay
+          ? 'replayed (not counted)'
+          : 'not played';
+  const takeCall =
+    e.yourTake !== null && e.yourCall !== null
+      ? { take: `your take ${formatFm(e.yourTake)}`, call: `your call ${formatFm(e.yourCall)}` }
+      : null;
   return {
     title: `#${e.day} ${e.subject}`,
     crowd,
     you,
     listeners: plural(e.n, 'listener'),
+    takeCall,
   };
 };
+
+/** `https://www.reddit.com/r/<name>` for the JOIN fallback (§6.5). */
+export const subredditUrl = (name: string): string => `https://www.reddit.com/r/${name}`;

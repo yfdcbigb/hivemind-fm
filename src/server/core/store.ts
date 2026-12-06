@@ -159,6 +159,8 @@ export type UserRecord = StreakState & {
   best: number | null;
   hits80: number;
   onboarded: boolean;
+  /** Joined the subreddit through the end-card button (no read API for this). */
+  subscribed: boolean;
 };
 
 export const parseUserHash = (h: Record<string, string>): UserRecord => ({
@@ -172,6 +174,7 @@ export const parseUserHash = (h: Record<string, string>): UserRecord => ({
   best: int(h['best']),
   hits80: int(h['hits80']) ?? 0,
   onboarded: h['onboarded'] === '1',
+  subscribed: h['subscribed'] === '1',
 });
 
 export const readUser = async (redis: RedisLike, userId: string): Promise<UserRecord> =>

@@ -18,6 +18,9 @@ type DialProps = {
   hint?: boolean;
   /** Called with the new grid value while dragging / on keys. */
   onChange?: ((p: number) => void) | undefined;
+  /** Pointer drag starts / ends (the static bed plays while dragging the call). */
+  onDragStart?: (() => void) | undefined;
+  onDragEnd?: (() => void) | undefined;
   ariaLabel: string;
   valueText: string;
 };
@@ -121,6 +124,8 @@ export const Dial = ({
   pins = null,
   hint = false,
   onChange,
+  onDragStart,
+  onDragEnd,
   ariaLabel,
   valueText,
 }: DialProps) => {
@@ -128,6 +133,12 @@ export const Dial = ({
   const [dragging, setDragging] = useState(false);
   const interactive = (mode === 'take' || mode === 'call') && onChange !== undefined;
   const value = mode === 'take' ? take : call;
+
+  const endDrag = () => {
+    if (!dragging) return;
+    setDragging(false);
+    onDragEnd?.();
+  };
 
   const valueAt = (clientX: number): number => {
     const r = ref.current?.getBoundingClientRect();
@@ -157,14 +168,16 @@ export const Dial = ({
         if (!interactive) return;
         e.currentTarget.setPointerCapture(e.pointerId);
         setDragging(true);
+        onDragStart?.();
         onChange(valueAt(e.clientX));
       }}
       onPointerMove={(e) => {
         if (!interactive || !dragging) return;
         onChange(valueAt(e.clientX));
       }}
-      onPointerUp={() => setDragging(false)}
-      onPointerCancel={() => setDragging(false)}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+      onLostPointerCapture={endDrag}
       onKeyDown={(e) => {
         if (!interactive) return;
         const next = valueForKey(value, e.key, e.shiftKey);
@@ -226,6 +239,12 @@ export const Dial = ({
       {mode === 'call' && callLabel && (
         <g className="marker instant" style={shift(xOf(call))}>
           <Needle y1={3} y2={BELOW_TOP + PILL_H} color="var(--needle)" />
+          {/* above the band, pointing down, so it never covers the YOUR TAKE pill */}
+          {hint && (
+            <g transform={`translate(0 ${BAND_Y - 4}) rotate(180)`}>
+              <Hand />
+            </g>
+          )}
         </g>
       )}
       {mode === 'reveal' && callLabel && (

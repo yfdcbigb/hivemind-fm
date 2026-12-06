@@ -23,4 +23,5 @@ export const realDeps = (): Deps => ({
 export const currentViewer = (): Viewer => ({
   userId: context.userId,
   username: context.username,
+  subredditName: context.subredditName,
 });

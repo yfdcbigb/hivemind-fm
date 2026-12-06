@@ -5,13 +5,15 @@ export type IoCall =
   | { kind: 'post'; title: string; day: number; id: string }
   | { kind: 'pinned'; parentId: string; text: string; id: string }
   | { kind: 'app'; parentId: string; text: string; id: string }
-  | { kind: 'user'; parentId: string; text: string; id: string };
+  | { kind: 'user'; parentId: string; text: string; id: string }
+  | { kind: 'subscribe' };
 
 export class FakeIO implements RedditIO {
   readonly calls: IoCall[] = [];
   failPinned = false;
   failUser = false;
   failApp = false;
+  failSubscribe = false;
   private seq = 0;
 
   private nextId(prefix: string): string {
@@ -44,6 +46,11 @@ export class FakeIO implements RedditIO {
     const id = this.nextId('t1');
     this.calls.push({ kind: 'user', parentId, text, id });
     return { id, permalink: `https://www.reddit.com/c/${id}` };
+  }
+
+  async subscribeToCurrentSubreddit(): Promise<void> {
+    if (this.failSubscribe) throw new Error('SUBSCRIBE_TO_SUBREDDIT not granted');
+    this.calls.push({ kind: 'subscribe' });
   }
 
   count(kind: IoCall['kind']): number {

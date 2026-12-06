@@ -1,11 +1,11 @@
 import { navigateTo } from '@devvit/web/client';
 import { useState } from 'react';
-import type { InitResponse, PlayResult, ShareResponse } from '../../shared/api';
+import type { InitResponse, PlayResult, ShareResponse, SubscribeResponse } from '../../shared/api';
 import { formatFm } from '../../shared/scoring';
 import { WHY_MAX, sanitizeWhy, shareText } from '../../shared/share';
 import { apiPost } from '../api';
 import { toast } from '../toast';
-import { absoluteUrl, lamps, nextBroadcastIn, postUrl, statusLabel } from '../lib/format';
+import { absoluteUrl, lamps, nextBroadcastIn, postUrl, statusLabel, subredditUrl } from '../lib/format';
 import { SignalBars } from './SignalBars';
 import { LAMP_FLIP_MS } from './timing';
 
@@ -15,6 +15,53 @@ type ShareState =
   | { kind: 'done'; res: ShareResponse }
   | { kind: 'already'; message: string }
   | { kind: 'error'; message: string; copied: boolean | null };
+
+type JoinState = 'idle' | 'joining' | 'joined' | 'visit';
+
+/**
+ * JOIN r/<current subreddit> (§6.5): subscribes as the user through
+ * POST /api/subscribe. If that fails (or the player is logged out) the button
+ * turns into VISIT r/<name>, which opens the subreddit with navigateTo.
+ * Hidden when the player already joined through it.
+ */
+const JoinButton = ({ init }: { init: InitResponse }) => {
+  const name = init.subredditName;
+  const [state, setState] = useState<JoinState>(init.mode === 'loggedOut' || !init.user ? 'visit' : 'idle');
+  const [hidden] = useState(init.user?.subscribed === true);
+  if (!name || hidden) return null;
+
+  const join = async () => {
+    setState('joining');
+    const res = await apiPost<SubscribeResponse>('/api/subscribe');
+    if (res.ok && res.data.ok) {
+      setState('joined');
+      toast(`Joined r/${name}`);
+      return;
+    }
+    setState('visit');
+    toast(`Couldn't join from here — tap VISIT r/${name}`);
+  };
+
+  if (state === 'joined') {
+    return (
+      <button type="button" className="btn small join" disabled>
+        JOINED r/{name} ✓
+      </button>
+    );
+  }
+  if (state === 'visit') {
+    return (
+      <button type="button" className="btn small join" onClick={() => navigateTo(subredditUrl(name))}>
+        VISIT r/{name}
+      </button>
+    );
+  }
+  return (
+    <button type="button" className="btn small join" disabled={state === 'joining'} onClick={() => void join()}>
+      {state === 'joining' ? 'JOINING…' : `JOIN r/${name}`}
+    </button>
+  );
+};
 
 type EndCardProps = {
   init: InitResponse;
@@ -191,6 +238,8 @@ export const EndCard = ({ init, play, now, animate, onLogbook }: EndCardProps) =
           )}
         </div>
       )}
+
+      <JoinButton init={init} />
 
       <div className="flex items-center justify-between gap-3 border-t-2 border-dashed border-[var(--ink)] pt-3">
         <span className="kicker num">NEXT BROADCAST IN {nextBroadcastIn(init.currentDay, now)}</span>

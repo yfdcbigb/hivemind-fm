@@ -6,6 +6,7 @@ import { createRoot } from 'react-dom/client';
 import type { InitResponse, PlayResult } from '../shared/api';
 import { CENTER, formatFm, leanText } from '../shared/scoring';
 import { type ApiResult, apiGet, apiPost } from './api';
+import * as audio from './audio';
 import { DebugPanel } from './game/DebugPanel';
 import { Dial, type DialMode } from './game/Dial';
 import { EndCard } from './game/EndCard';
@@ -14,10 +15,19 @@ import { useNow } from './game/hooks';
 import { Logbook } from './game/Logbook';
 import { Reveal } from './game/Reveal';
 import { SignalChart } from './game/SignalChart';
-import { SCORE_START_MS, SIGNAL_FILL_MS, SWEEP_START_MS, TUNING_MS } from './game/timing';
+import {
+  LAMP_FLIP_MS,
+  SCORE_MS,
+  SCORE_START_MS,
+  SIGNAL_FILL_MS,
+  SWEEP_START_MS,
+  TUNING_MS,
+} from './game/timing';
 import { knobAngle } from './lib/dial';
 import { chartHeader, firstListenerNote } from './lib/format';
 import { HANDOFF_KEY, decodeHandoff } from './lib/handoff';
+import { HINT_TEXT, type HintStep, ONBOARDED_KEY, isFirstPlay, showStepHint } from './lib/onboarding';
+import { HAPTICS, HAPTIC_GAP_MS, TICK_GAP_MS, createThrottle, dragFeedback, revealCues } from './lib/sound';
 import { prefersReducedMotion, readLocal, readSession, writeLocal } from './storage';
 import { toast } from './toast';
 
@@ -56,26 +66,51 @@ const debugFromUrl = (): boolean => {
   }
 };
 
+/** Marks the first-play tutorial as done: localStorage now, user hash on the server. */
+const markOnboarded = (): void => {
+  writeLocal(ONBOARDED_KEY, '1');
+  void apiPost('/api/onboarded');
+};
+
 const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
 
 // ---------- small presentational pieces ----------
 
 type TopBarProps = {
   title: string;
+  /** Subject after the title; hidden on narrow screens (it's in the station card). */
+  subtitle?: string;
   streak: number;
   lamp: 'on' | 'off' | 'blink';
   onLogoTap: () => void;
   onRules?: () => void;
+  muted?: boolean;
+  onToggleMute?: () => void;
 };
 
-/** 44 px top bar (§6.3): logo + lamp · `#3 · Pineapple on pizza` · streak flame · `?`. */
-const TopBar = ({ title, streak, lamp, onLogoTap, onRules }: TopBarProps) => (
+/** Speaker icon for the mute toggle (waves when on, red cross when muted). */
+const Speaker = ({ muted }: { muted: boolean }) => (
+  <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+    <path d="M2.5 7.5h3.2l4.3-3.6v12.2l-4.3-3.6H2.5z" fill="var(--ink)" stroke="var(--ink)" strokeWidth={1.4} strokeLinejoin="round" />
+    {muted ? (
+      <path d="M13 7.5l5 5M18 7.5l-5 5" stroke="var(--needle)" strokeWidth={2.4} strokeLinecap="round" />
+    ) : (
+      <path d="M12.8 7.2a3.8 3.8 0 0 1 0 5.6M15.2 4.8a7.2 7.2 0 0 1 0 10.4" fill="none" stroke="var(--ink)" strokeWidth={2} strokeLinecap="round" />
+    )}
+  </svg>
+);
+
+/** 44 px top bar (§6.3): logo + lamp · `#3 · Pineapple on pizza` · streak flame · `?` · mute. */
+const TopBar = ({ title, subtitle, streak, lamp, onLogoTap, onRules, muted, onToggleMute }: TopBarProps) => (
   <header className="hfm-top">
     <span className="hfm-logo" onClick={onLogoTap}>
       HIVEMIND FM
     </span>
     <span className={`lamp${lamp === 'on' ? ' on warm' : ''}${lamp === 'blink' ? ' blink' : ''}`} />
-    <span className="title">{title}</span>
+    <span className="title">
+      {title}
+      {subtitle && <span className="title-sub"> · {subtitle}</span>}
+    </span>
     {streak > 0 && (
       <span className="streak-badge num" aria-label={`Streak ${streak}`}>
         <Flame />
@@ -85,6 +120,17 @@ const TopBar = ({ title, streak, lamp, onLogoTap, onRules }: TopBarProps) => (
     {onRules && (
       <button type="button" className="icon-btn" aria-label="How to play" onClick={onRules}>
         ?
+      </button>
+    )}
+    {onToggleMute && (
+      <button
+        type="button"
+        className="icon-btn"
+        aria-label={muted ? 'Unmute sound' : 'Mute sound'}
+        aria-pressed={muted}
+        onClick={onToggleMute}
+      >
+        <Speaker muted={muted === true} />
       </button>
     )}
   </header>
@@ -173,6 +219,15 @@ export const App = () => {
   const [take, setTake] = useState(CENTER);
   const [takeMoved, setTakeMoved] = useState(false);
   const [call, setCall] = useState(CENTER);
+  const [callMoved, setCallMoved] = useState(false);
+  /** First-play tutorial (§6.2); decided once, when the first init arrives. */
+  const [tutorial, setTutorial] = useState<boolean | null>(() =>
+    boot ? isFirstPlay(boot, readLocal(ONBOARDED_KEY)) : null
+  );
+  const [hintDismissed, setHintDismissed] = useState({ take: false, call: false });
+  const [muted, setMutedState] = useState(audio.isMuted);
+  const tickOk = useRef(createThrottle(TICK_GAP_MS));
+  const buzzOk = useRef(createThrottle(HAPTIC_GAP_MS));
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [view, setView] = useState<'play' | 'logbook'>('play');
   const [debug, setDebug] = useState(debugFromUrl);
@@ -192,6 +247,7 @@ export const App = () => {
     const data = res.data;
     setLoadError(null);
     setInit(data);
+    setTutorial((t) => t ?? isFirstPlay(data, readLocal(ONBOARDED_KEY)));
     const played = data.play;
     if (played) {
       // Already played (or played elsewhere meanwhile): go straight to the reveal.
@@ -234,6 +290,50 @@ export const App = () => {
     );
     return () => window.clearTimeout(id);
   }, [freshReveal, reduced]);
+
+  // Sound + haptics for a fresh reveal (§5.4), timed to the §5.5 choreography.
+  const revealPlay = freshReveal ? game.play : null;
+  useEffect(() => {
+    if (!revealPlay) return;
+    const cues = revealCues({
+      points: revealPlay.points,
+      band: revealPlay.band,
+      counted: revealPlay.counted,
+      animate: !reduced,
+      timing: {
+        sweepStart: SWEEP_START_MS,
+        scoreStart: SCORE_START_MS,
+        scoreMs: SCORE_MS,
+        signalFill: SIGNAL_FILL_MS,
+        lampFlip: LAMP_FLIP_MS,
+      },
+    });
+    const ids = cues.map((c) =>
+      window.setTimeout(() => {
+        audio.play(c.kind);
+        if (c.haptic !== undefined) audio.buzz(c.haptic);
+      }, c.at)
+    );
+    return () => ids.forEach((id) => window.clearTimeout(id));
+  }, [revealPlay, reduced]);
+
+  // The first reveal completes the tutorial (the server set `onboarded` on submit).
+  useEffect(() => {
+    if (freshReveal && tutorial) writeLocal(ONBOARDED_KEY, '1');
+  }, [freshReveal, tutorial]);
+
+  // The static bed only plays while dragging in phase 2.
+  const phaseNow = game.phase;
+  useEffect(() => {
+    if (phaseNow !== 'call') audio.stopStatic();
+    return () => audio.stopStatic();
+  }, [phaseNow]);
+
+  const toggleMute = () => {
+    const next = !muted;
+    audio.setMuted(next);
+    setMutedState(next);
+  };
 
   const onLogoTap = () => {
     const t = Date.now();
@@ -291,6 +391,8 @@ export const App = () => {
   const animate = game.fresh && !reduced;
 
   const lockTake = () => {
+    audio.play('lockTake');
+    audio.buzz(HAPTICS.lockTake);
     setCall(take);
     setSubmitError(null);
     setGame((g) => ({ ...g, phase: 'call' }));
@@ -335,10 +437,18 @@ export const App = () => {
   const editable = phase === 'take' || phase === 'call';
   const onDial = editable
     ? (p: number) => {
+        const prev = phase === 'take' ? take : call;
+        const fb = dragFeedback(prev, p);
+        const t = performance.now();
+        if (fb.tick && tickOk.current(t)) audio.play('detent');
+        if (fb.haptic && buzzOk.current(t)) audio.buzz(HAPTICS.detent);
         if (phase === 'take') {
           setTake(p);
           setTakeMoved(true);
-        } else setCall(p);
+        } else {
+          setCall(p);
+          setCallMoved(true);
+        }
       }
     : undefined;
   const A = b.poleA.toUpperCase();
@@ -347,7 +457,21 @@ export const App = () => {
   const readoutMain = revealed ? `CROWD ${formatFm(play.t)} FM` : `${formatFm(shownValue)} FM`;
   const readoutLean = leanText(revealed ? play.t : shownValue, A, B);
   const readoutText = `${readoutMain} · ${readoutLean}`;
-  const showHint = phase === 'take' && !takeMoved && !loggedOut;
+  // ----- first-play hints (§6.2): hand + dismissible chip until the first drag -----
+  const hintStep: HintStep = phase === 'take' ? 'take' : phase === 'call' ? 'call' : 'other';
+  const showHint =
+    !loggedOut &&
+    hintStep !== 'other' &&
+    showStepHint({
+      tutorial: tutorial === true,
+      step: hintStep,
+      moved: hintStep === 'take' ? takeMoved : callMoved,
+      dismissed: hintDismissed[hintStep],
+    });
+  const dismissHint = (s: 'take' | 'call') => {
+    setHintDismissed((d) => ({ ...d, [s]: true }));
+    markOnboarded();
+  };
 
   // ----- step chip + prompt (§6.2, §6.3) -----
   const step =
@@ -371,7 +495,10 @@ export const App = () => {
   const chips: { key: string; text: string; cls: string; onTap?: () => void }[] = [];
   if (!revealed && closed && !loggedOut)
     chips.push({ key: 'rp', text: 'REPLAY — off air, not counted', cls: 'chip dark' });
-  if (showHint) chips.push({ key: 'hint', text: 'Drag the needle', cls: 'chip amber' });
+  if (showHint) {
+    const s = hintStep;
+    chips.push({ key: `hint-${s}`, text: HINT_TEXT[s], cls: 'chip amber note', onTap: () => dismissHint(s) });
+  }
   if (revealed && game.rolledOver)
     chips.push({
       key: 'ro',
@@ -396,11 +523,14 @@ export const App = () => {
   return (
     <div className="hfm-app">
       <TopBar
-        title={`#${init.day} · ${b.subject}`}
+        title={`#${init.day}`}
+        subtitle={b.subject}
         streak={streak}
         lamp={closed ? 'off' : 'on'}
         onLogoTap={onLogoTap}
         onRules={() => setRules((r) => !r)}
+        muted={muted}
+        onToggleMute={toggleMute}
       />
       {rules && <RulesSheet onClose={() => setRules(false)} />}
       {debugPanel}
@@ -429,7 +559,10 @@ export const App = () => {
               {chips.map((c) =>
                 c.onTap ? (
                   <button key={c.key} type="button" className={c.cls} onClick={c.onTap} aria-label={`${c.text} (tap to dismiss)`}>
-                    {c.text} ✕
+                    <span>{c.text}</span>
+                    <span className="chip-x" aria-hidden="true">
+                      ✕
+                    </span>
                   </button>
                 ) : (
                   <span key={c.key} className={c.cls}>
@@ -462,6 +595,8 @@ export const App = () => {
                 pins={revealed ? play.pins : null}
                 hint={showHint}
                 onChange={onDial}
+                onDragStart={phase === 'call' ? audio.startStatic : undefined}
+                onDragEnd={audio.stopStatic}
                 ariaLabel={phase === 'take' ? 'Your take on the FM band' : 'Your crowd call on the FM band'}
                 valueText={readoutText}
               />
@@ -536,6 +671,7 @@ export const App = () => {
 
 const root = document.getElementById('root');
 if (root) {
+  audio.initAudio();
   createRoot(root).render(
     <StrictMode>
       <App />

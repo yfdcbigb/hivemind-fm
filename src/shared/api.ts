@@ -25,7 +25,10 @@ export type UserSummary = {
   avg: number | null;
   best: number | null;
   hits80: number;
+  /** First-play onboarding done (§6.2); the client also keeps `hfm:onboarded` in localStorage. */
   onboarded: boolean;
+  /** Joined the subreddit with the end-card button (hides JOIN, §6.5). */
+  subscribed: boolean;
 };
 
 export type YesterdaySummary = {
@@ -51,6 +54,8 @@ export type InitResponse = {
   postId: string;
   /** `anonymous` when logged out (kept for the spike screen). */
   username: string;
+  /** Subreddit the app runs in (context.subredditName), for JOIN / VISIT r/<name>. */
+  subredditName: string;
   currentDay: number;
   /** Day of this post; null when the post is not a broadcast (e.g. spike posts). */
   day: number | null;
@@ -141,6 +146,11 @@ export type LogbookEntry = {
   yourFinal: number | null;
   /** Your submit-time score (for a day that isn't closed yet). */
   yourLive: number | null;
+  /** Your take and crowd call (grid units) if you played that day, else null (§6.7). */
+  yourTake: number | null;
+  yourCall: number | null;
+  /** True when your play was a REPLAY (not counted). */
+  yourReplay: boolean;
   permalink: string | null;
 };
 
@@ -158,6 +168,22 @@ export type LogbookResponse = {
   entries: LogbookEntry[];
   /** Top 5 final scores of yesterday. */
   topTuners: TopTuner[];
+};
+
+/** POST /api/onboarded → the flag is stored in the user hash. */
+export type OnboardedResponse = {
+  type: 'onboarded';
+  onboarded: true;
+};
+
+/** POST /api/subscribe */
+export type SubscribeResponse = {
+  type: 'subscribe';
+  /** True when reddit.subscribeToCurrentSubreddit() succeeded. */
+  ok: boolean;
+  subredditName: string;
+  /** Error text when it failed: the client falls back to VISIT r/<name>. */
+  error: string | null;
 };
 
 export type ErrorResponse = {

@@ -23,20 +23,20 @@
     { "id": "b021", "day": 21, "theme": "seasonal", "subject": "New Year's resolutions", "question": "Pointless or worth it?", "poleA": "Pointless", "poleB": "Worth it", "priorMean": 45, "priorSd": 22 }
   ],
   "reserve": [
-    { "id": "r001", "theme": "food", "subject": "Cold pizza for breakfast", "question": "Sad leftovers or elite breakfast?", "poleA": "Sad leftovers", "poleB": "Elite breakfast", "priorMean": 62, "priorSd": 22 },
-    { "id": "r002", "theme": "etiquette", "subject": "Re-gifting a present", "question": "Tacky or resourceful?", "poleA": "Tacky", "poleB": "Resourceful", "priorMean": 58, "priorSd": 22 },
-    { "id": "r003", "theme": "food", "subject": "Ketchup on scrambled eggs", "question": "Abomination or perfect match?", "poleA": "Abomination", "poleB": "Perfect match", "priorMean": 40, "priorSd": 26 },
-    { "id": "r004", "theme": "etiquette", "subject": "Arriving 10 minutes early", "question": "Polite or annoying?", "poleA": "Polite", "poleB": "Annoying", "priorMean": 32, "priorSd": 22 },
-    { "id": "r005", "theme": "food", "subject": "Pouring cereal before milk", "question": "Wrong order or only way?", "poleA": "Wrong order", "poleB": "Only way", "priorMean": 76, "priorSd": 16 },
-    { "id": "r006", "theme": "tech", "subject": "Phone calls without texting first", "question": "Normal or ambush?", "poleA": "Normal", "poleB": "Ambush", "priorMean": 60, "priorSd": 24 },
-    { "id": "r007", "theme": "seasonal", "subject": "Gift cards as presents", "question": "Lazy or perfect?", "poleA": "Lazy", "poleB": "Perfect", "priorMean": 56, "priorSd": 22 },
-    { "id": "r008", "theme": "tech", "subject": "Leaving voicemails", "question": "Courteous or pointless?", "poleA": "Courteous", "poleB": "Pointless", "priorMean": 66, "priorSd": 20 },
-    { "id": "r009", "theme": "food", "subject": "Eating the pizza crust", "question": "Leave it or best part?", "poleA": "Leave it", "poleB": "Best part", "priorMean": 55, "priorSd": 24 },
+    { "id": "r001", "theme": "food", "subject": "Cold pizza for breakfast", "question": "Sad leftovers or elite breakfast?", "poleA": "Sad leftovers", "poleB": "Elite breakfast", "priorMean": 64, "priorSd": 22 },
+    { "id": "r002", "theme": "etiquette", "subject": "Re-gifting a present", "question": "Tacky or resourceful?", "poleA": "Tacky", "poleB": "Resourceful", "priorMean": 62, "priorSd": 20 },
+    { "id": "r003", "theme": "food", "subject": "Ketchup on scrambled eggs", "question": "Abomination or perfect match?", "poleA": "Abomination", "poleB": "Perfect match", "priorMean": 38, "priorSd": 26 },
+    { "id": "r004", "theme": "etiquette", "subject": "Arriving 10 minutes early", "question": "Polite or annoying?", "poleA": "Polite", "poleB": "Annoying", "priorMean": 28, "priorSd": 20 },
+    { "id": "r005", "theme": "food", "subject": "Pouring cereal before milk", "question": "Wrong order or only way?", "poleA": "Wrong order", "poleB": "Only way", "priorMean": 78, "priorSd": 14 },
+    { "id": "r006", "theme": "tech", "subject": "Phone calls without texting first", "question": "Normal or ambush?", "poleA": "Normal", "poleB": "Ambush", "priorMean": 62, "priorSd": 24 },
+    { "id": "r007", "theme": "seasonal", "subject": "Gift cards as presents", "question": "Lazy or perfect?", "poleA": "Lazy", "poleB": "Perfect", "priorMean": 54, "priorSd": 22 },
+    { "id": "r008", "theme": "tech", "subject": "Leaving voicemails", "question": "Courteous or pointless?", "poleA": "Courteous", "poleB": "Pointless", "priorMean": 70, "priorSd": 18 },
+    { "id": "r009", "theme": "food", "subject": "Eating the pizza crust", "question": "Leave it or best part?", "poleA": "Leave it", "poleB": "Best part", "priorMean": 60, "priorSd": 22 },
     { "id": "r010", "theme": "lifestyle", "subject": "Napping on weekends", "question": "Wasted day or recharge?", "poleA": "Wasted day", "poleB": "Recharge", "priorMean": 74, "priorSd": 16 },
-    { "id": "r011", "theme": "lifestyle", "subject": "Open-plan offices", "question": "Collaborative or nightmare?", "poleA": "Collaborative", "poleB": "Nightmare", "priorMean": 72, "priorSd": 18 },
-    { "id": "r012", "theme": "screens", "subject": "Reading the last page first", "question": "Harmless or sacrilege?", "poleA": "Harmless", "poleB": "Sacrilege", "priorMean": 64, "priorSd": 22 },
-    { "id": "r013", "theme": "home", "subject": "Water is wet", "question": "Obviously or technically no?", "poleA": "Obviously", "poleB": "Technically no", "priorMean": 48, "priorSd": 28 },
-    { "id": "r014", "theme": "etiquette", "subject": "Tipping on takeout orders", "question": "Optional or expected?", "poleA": "Optional", "poleB": "Expected", "priorMean": 38, "priorSd": 24 },
-    { "id": "r015", "theme": "tech", "subject": "Dark mode everywhere", "question": "Overrated or essential?", "poleA": "Overrated", "poleB": "Essential", "priorMean": 68, "priorSd": 20 }
+    { "id": "r011", "theme": "lifestyle", "subject": "Open-plan offices", "question": "Collaborative or nightmare?", "poleA": "Collaborative", "poleB": "Nightmare", "priorMean": 76, "priorSd": 14 },
+    { "id": "r012", "theme": "screens", "subject": "Reading the last page first", "question": "Harmless or sacrilege?", "poleA": "Harmless", "poleB": "Sacrilege", "priorMean": 56, "priorSd": 24 },
+    { "id": "r013", "theme": "tech", "subject": "Water is wet", "question": "Obviously or technically no?", "poleA": "Obviously", "poleB": "Technically no", "priorMean": 52, "priorSd": 28 },
+    { "id": "r014", "theme": "etiquette", "subject": "Tipping on takeout orders", "question": "Optional or expected?", "poleA": "Optional", "poleB": "Expected", "priorMean": 30, "priorSd": 22 },
+    { "id": "r015", "theme": "tech", "subject": "Dark mode everywhere", "question": "Overrated or essential?", "poleA": "Overrated", "poleB": "Essential", "priorMean": 64, "priorSd": 22 }
   ]
 }

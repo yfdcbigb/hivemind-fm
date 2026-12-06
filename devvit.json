@@ -33,7 +33,7 @@
       },
       "ensure": {
         "endpoint": "/internal/scheduler/ensure",
-        "cron": "*/5 * * * *"
+        "cron": "*/30 * * * *"
       }
     }
   },

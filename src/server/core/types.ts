@@ -42,6 +42,8 @@ export type RedditIO = {
   replyAsApp(parentId: string, text: string): Promise<CreatedComment>;
   /** Reply under a comment as the requesting user (runAs USER). */
   replyAsUser(parentId: string, text: string): Promise<CreatedComment>;
+  /** Subscribe the requesting user to the installed subreddit (runs as USER). */
+  subscribeToCurrentSubreddit(): Promise<void>;
 };
 
 export type Deps = {
@@ -56,4 +58,6 @@ export type Deps = {
 export type Viewer = {
   userId: string | undefined;
   username: string | undefined;
+  /** Subreddit the app is installed in (context.subredditName), e.g. `HivemindFM`. */
+  subredditName?: string | undefined;
 };

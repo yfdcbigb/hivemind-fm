@@ -17,6 +17,7 @@ import {
   statusLabel,
   statusNotes,
   streakLine,
+  subredditUrl,
   takeLine,
   yesterdayLine,
 } from './format.ts';
@@ -63,6 +64,7 @@ const user = (over: Partial<UserSummary> = {}): UserSummary => ({
   best: 92,
   hits80: 3,
   onboarded: true,
+  subscribed: false,
   ...over,
 });
 
@@ -70,6 +72,7 @@ const init = (over: Partial<InitResponse> = {}): InitResponse => ({
   type: 'init',
   postId: 't3_abc',
   username: 'abc',
+  subredditName: 'HivemindFM',
   currentDay: DAY,
   day: DAY,
   mode: 'onair',
@@ -305,6 +308,9 @@ describe('logbookRow (§6.7)', () => {
       n: 186,
       yourFinal: 81,
       yourLive: 85,
+      yourTake: 134,
+      yourCall: 110,
+      yourReplay: false,
       permalink: null,
     });
     assert.deepEqual(r, {
@@ -312,6 +318,7 @@ describe('logbookRow (§6.7)', () => {
       crowd: 'crowd 99.4 FM (leans RUDE)',
       you: 'you 81',
       listeners: '186 listeners',
+      takeCall: { take: 'your take 101.4', call: 'your call 99.0' },
     });
   });
   test('live day', () => {
@@ -325,11 +332,34 @@ describe('logbookRow (§6.7)', () => {
       n: 1,
       yourFinal: null,
       yourLive: 76,
+      yourTake: null,
+      yourCall: null,
+      yourReplay: false,
       permalink: null,
     });
     assert.equal(r.crowd, 'crowd still tuning');
     assert.equal(r.you, 'you 76 LIVE');
     assert.equal(r.listeners, '1 listener');
+    assert.equal(r.takeCall, null);
+  });
+  test('replay play shows take/call with a replay tag', () => {
+    const r = logbookRow({
+      day: 1,
+      subject: 'S',
+      poleA: 'A',
+      poleB: 'B',
+      status: 'closed',
+      tFinal: 100,
+      n: 4,
+      yourFinal: null,
+      yourLive: null,
+      yourTake: 0,
+      yourCall: 200,
+      yourReplay: true,
+      permalink: null,
+    });
+    assert.equal(r.you, 'replayed (not counted)');
+    assert.deepEqual(r.takeCall, { take: 'your take 88.0', call: 'your call 108.0' });
   });
 });
 
@@ -341,6 +371,9 @@ describe('urls', () => {
   });
   test('postUrl', () => {
     assert.equal(postUrl('t3_1abc'), 'https://www.reddit.com/comments/1abc');
+  });
+  test('subredditUrl uses the current subreddit name', () => {
+    assert.equal(subredditUrl('hivemind_fm_dev'), 'https://www.reddit.com/r/hivemind_fm_dev');
   });
 });
 

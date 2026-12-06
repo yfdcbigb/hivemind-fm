@@ -6,8 +6,10 @@ import type {
   InitResponse,
   LogbookEntry,
   LogbookResponse,
+  OnboardedResponse,
   PlayResult,
   ShareResponse,
+  SubscribeResponse,
   UserSummary,
   YesterdaySummary,
 } from '../../shared/api.ts';
@@ -131,6 +133,7 @@ export const userSummary = (
     best,
     hits80: u.hits80 + (pending !== null && pending >= 80 ? 1 : 0),
     onboarded: u.onboarded,
+    subscribed: u.subscribed,
   };
 };
 
@@ -190,6 +193,7 @@ export const getInit = async (
     type: 'init',
     postId,
     username,
+    subredditName: viewer.subredditName ?? '',
     currentDay,
     day: null,
     mode: 'notBroadcast',
@@ -333,6 +337,8 @@ export const submitPlay = async (
     });
     await redis.hIncrBy(userKey, 'played', 1);
   }
+  // Finishing a play completes the first-play onboarding (§6.2).
+  await redis.hSet(userKey, { onboarded: '1' });
   if (viewer.username) await redis.hSet(userKey, { name: viewer.username });
 
   const result = await resultFor(deps, rec, record, userId, false);
@@ -472,6 +478,9 @@ export const getLogbook = async (deps: Deps, viewer: Viewer): Promise<LogbookRes
       n: closed ? (rec.nFinal ?? 0) : await readListeners(redis, d),
       yourFinal: play?.mode === 'onair' ? play.final : null,
       yourLive: play?.mode === 'onair' ? play.live : null,
+      yourTake: play ? play.take : null,
+      yourCall: play ? play.call : null,
+      yourReplay: play?.mode === 'replay',
       permalink: rec.permalink,
     });
   }
@@ -482,4 +491,38 @@ export const getLogbook = async (deps: Deps, viewer: Viewer): Promise<LogbookRes
     entries,
     topTuners: top.map((t, i) => ({ rank: i + 1, name: t.name, points: t.points })),
   };
+};
+
+// ---------- /api/onboarded ----------
+
+/** Marks the first-play onboarding as done (§6.2: `onboarded` in the user hash). */
+export const markOnboarded = async (
+  deps: Deps,
+  viewer: Viewer
+): Promise<Outcome<OnboardedResponse>> => {
+  if (!viewer.userId) return fail(401, 'Log in first');
+  await deps.redis.hSet(KEYS.user(viewer.userId), { onboarded: '1' });
+  return { ok: true, value: { type: 'onboarded', onboarded: true } };
+};
+
+// ---------- /api/subscribe ----------
+
+/**
+ * JOIN r/<current subreddit> (§6.5). Runs as the user; on failure the response
+ * says so (ok: false) and the client falls back to VISIT r/<name>.
+ */
+export const subscribeUser = async (
+  deps: Deps,
+  viewer: Viewer
+): Promise<Outcome<SubscribeResponse>> => {
+  if (!viewer.userId) return fail(401, 'Log in to join');
+  const subredditName = viewer.subredditName ?? '';
+  try {
+    await deps.io.subscribeToCurrentSubreddit();
+  } catch (e) {
+    deps.log?.('[hfm] subscribe failed', errorText(e));
+    return { ok: true, value: { type: 'subscribe', ok: false, subredditName, error: errorText(e) } };
+  }
+  await deps.redis.hSet(KEYS.user(viewer.userId), { subscribed: '1' });
+  return { ok: true, value: { type: 'subscribe', ok: true, subredditName, error: null } };
 };
