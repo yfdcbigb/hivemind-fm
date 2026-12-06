@@ -253,6 +253,83 @@ export const formula = (call: number, t: number): Formula => {
   return { offMhz: d, offText, kind, points: pts, text };
 };
 
+// ---------- provisional score range (V3-B #2) ----------
+
+/**
+ * Spread of the opinions behind T: the weighted standard deviation (grid
+ * steps) of the blend `H_real + k·p0` that the median is taken over.
+ */
+export const blendSpread = (
+  hist: readonly number[],
+  prior: Prior,
+  k: number = HOUSE_K
+): number => {
+  const p0 = priorPmf(prior.mu, prior.sigma);
+  let w = 0;
+  let sum = 0;
+  for (let x = 0; x <= GRID_MAX; x++) {
+    const v = (hist[x] ?? 0) + k * (p0[x] ?? 0);
+    w += v;
+    sum += v * x;
+  }
+  if (w <= 0) return 0;
+  const mean = sum / w;
+  let sq = 0;
+  for (let x = 0; x <= GRID_MAX; x++) {
+    const v = (hist[x] ?? 0) + k * (p0[x] ?? 0);
+    sq += v * (x - mean) ** 2;
+  }
+  return Math.sqrt(sq / w);
+};
+
+/** Standard error of a sample median ≈ √(π/2) · σ / √N. */
+export const MEDIAN_SE_FACTOR = Math.sqrt(Math.PI / 2);
+/** The range never claims T is pinned tighter than ±0.2 MHz while the day is live. */
+export const DRIFT_MIN_STEPS = 2;
+
+/**
+ * How far the crowd value T may plausibly still move before the close, in
+ * grid steps (documented rule, design §3.4): one standard error of the blend
+ * median, `√(π/2) · spread / √(n + k)`, rounded, at least 0.2 MHz. With the
+ * §3.2 example prior (98.0 FM, sd 4 MHz) that is ±1.5 MHz with no real
+ * players, ±0.6 MHz at n = 30 and the 0.2 MHz floor from a few hundred.
+ */
+export const driftSteps = (spread: number, n: number, k: number = HOUSE_K): number =>
+  Math.max(DRIFT_MIN_STEPS, Math.round((MEDIAN_SE_FACTOR * spread) / Math.sqrt(Math.max(0, n) + k)));
+
+export type ScoreRange = {
+  /** Score if T moves `driftMhz` away from the guess. */
+  lo: number;
+  /** Score if T moves up to `driftMhz` toward the guess. */
+  hi: number;
+  /** How far T may plausibly still move (MHz). */
+  driftMhz: number;
+};
+
+/**
+ * Likely final score range while live: the score at every T' within
+ * ±`drift` steps of T (clamped to the band). Always contains points(call, T).
+ */
+export const scoreRange = (call: number, t: number, drift: number): ScoreRange => {
+  const a = Math.max(0, t - drift);
+  const b = Math.min(GRID_MAX, t + drift);
+  const nearest = Math.min(Math.max(call, a), b);
+  return {
+    lo: Math.min(points(call, a), points(call, b)),
+    hi: points(call, nearest),
+    driftMhz: drift / 10,
+  };
+};
+
+/** Range for a live play from the raw takes (what the server sends as `PlayResult.range`). */
+export const liveScoreRange = (
+  call: number,
+  t: number,
+  hist: readonly number[],
+  prior: Prior,
+  k: number = HOUSE_K
+): ScoreRange => scoreRange(call, t, driftSteps(blendSpread(hist, prior, k), histTotal(hist), k));
+
 // ---------- take percentile (§3.5) ----------
 
 /**

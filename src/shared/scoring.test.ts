@@ -33,6 +33,12 @@ import {
   readout,
   realMedian,
   signalBars,
+  DRIFT_MIN_STEPS,
+  blendSpread,
+  driftSteps,
+  emptyHist,
+  liveScoreRange,
+  scoreRange,
 } from './scoring.ts';
 
 /** Prior used by the §3.2 worked examples: 50% / 20% → μ0 = 100, σ0 = 40. */
@@ -309,6 +315,66 @@ describe('§3.4 live vs final', () => {
     assert.equal(points(call, fromMhz(102.2)), 84);
     assert.equal(offMhz(call, fromMhz(103.0)), 2.0);
     assert.equal(points(call, fromMhz(103.0)), 61);
+  });
+});
+
+describe('§3.4 provisional score range (V3-B #2)', () => {
+  test('blendSpread: the house prior alone is ~σ0 (truncated at the band edges)', () => {
+    const s = blendSpread(emptyHist(), PRIOR_50_20);
+    assert.ok(s > 36 && s < 40, `spread ${s}`);
+    // A tight real crowd far outweighing the prior pulls the spread down.
+    const tight = blendSpread(histFromTakes(Array.from({ length: 300 }, () => 150)), PRIOR_50_20);
+    assert.ok(tight < 15, `tight ${tight}`);
+  });
+
+  test('driftSteps = round(√(π/2)·spread/√(n+k)), never below 0.2 MHz', () => {
+    assert.equal(driftSteps(40, 0), Math.round((Math.sqrt(Math.PI / 2) * 40) / Math.sqrt(10)));
+    assert.equal(driftSteps(40, 0), 16);
+    assert.equal(driftSteps(40, 90), 5);
+    assert.equal(driftSteps(40, 100_000), DRIFT_MIN_STEPS);
+    assert.equal(driftSteps(0, 0), DRIFT_MIN_STEPS);
+    // More real players → the crowd value can move less.
+    assert.ok(driftSteps(30, 5) > driftSteps(30, 50));
+  });
+
+  test('scoreRange: lo = T moves away, hi = T moves toward the guess; contains the score now', () => {
+    // Guess 4.1 MHz below T, drift ±1.5 MHz: T' ∈ [T−15, T+15].
+    const r = scoreRange(59, 100, 15);
+    assert.equal(r.hi, points(59, 85)); // 2.6 off
+    assert.equal(r.lo, points(59, 115)); // 5.6 off → floor
+    assert.equal(r.driftMhz, 1.5);
+    assert.ok(r.lo <= points(59, 100) && points(59, 100) <= r.hi);
+  });
+
+  test('scoreRange: a guess inside the drift window can still reach 100', () => {
+    const r = scoreRange(105, 100, 10);
+    assert.equal(r.hi, 100);
+    assert.equal(r.lo, points(105, 90));
+  });
+
+  test('scoreRange: clamped to the band edges', () => {
+    const r = scoreRange(0, 5, 16);
+    assert.equal(r.hi, 100);
+    assert.equal(r.lo, points(0, 21));
+    // Hopelessly far: 0 either way.
+    const far = scoreRange(200, 100, 16);
+    assert.deepEqual([far.lo, far.hi], [0, 0]);
+  });
+
+  test('liveScoreRange: wide with no real players, narrows as the crowd grows (§3.2 prior)', () => {
+    const none = liveScoreRange(100, 100, emptyHist(), PRIOR_50_20);
+    assert.equal(none.driftMhz, 1.5);
+    assert.deepEqual([none.lo, none.hi], [points(100, 115), 100]);
+
+    const h30 = histFromTakes(thirtyTakes());
+    const t30 = blendMedian(h30, PRIOR_50_20);
+    const r30 = liveScoreRange(t30, t30, h30, PRIOR_50_20);
+    assert.equal(r30.driftMhz, 0.6);
+    assert.ok(r30.hi - r30.lo < none.hi - none.lo);
+
+    const h300 = histFromTakes(Array.from({ length: 10 }, thirtyTakes).flat());
+    const t300 = blendMedian(h300, PRIOR_50_20);
+    assert.equal(liveScoreRange(t300, t300, h300, PRIOR_50_20).driftMhz, DRIFT_MIN_STEPS / 10);
   });
 });
 

@@ -33,6 +33,7 @@ import {
   histogramBars,
   houseWeight,
   listenerPins,
+  liveScoreRange,
   percentile,
   points,
   priorFromLean,
@@ -107,6 +108,8 @@ export const buildPlayResult = (i: BuildPlayInput): PlayResult => {
     status: final ? 'final' : 'live',
     submitPoints: record.live ?? pts,
     finalPoints: final ? pts : null,
+    range:
+      final || record.mode === 'replay' ? null : liveScoreRange(record.call, t, i.hist, i.prior),
     offMhz: f.offMhz,
     formula: f.text,
     n,

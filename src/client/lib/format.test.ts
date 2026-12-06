@@ -12,6 +12,8 @@ import {
   nextBroadcastIn,
   plural,
   postUrl,
+  rangeLine,
+  revealTopLine,
   splashView,
   statusLabel,
   statusNotes,
@@ -39,6 +41,7 @@ const play = (over: Partial<PlayResult> = {}): PlayResult => ({
   status: 'live',
   submitPoints: 84,
   finalPoints: null,
+  range: { lo: 61, hi: 97, driftMhz: 0.6 },
   offMhz: 1.2,
   formula: '100 × e^(−1.2²/8) = 84',
   n: 30,
@@ -128,6 +131,34 @@ describe('formulaLine (§3.3 worked examples, T = 102.2 FM, V3-A curve)', () => 
   });
 });
 
+describe('V3-B #7 top line and #2 provisional range', () => {
+  test('one top line: how far off + the score, live = provisional', () => {
+    const top = revealTopLine(play({ call: 59, t: 100, points: 12 }));
+    assert.equal(top.text, 'Off by 4.1 MHz · 12 pts so far');
+    assert.equal(top.provisional, true);
+    // No guess / crowd values in it (the dial pills carry those).
+    assert.ok(!top.text.includes('93.9') && !top.text.includes('98.0'));
+  });
+  test('final and practice scores are solid, labelled', () => {
+    const fin = revealTopLine(play({ status: 'final', call: 130, t: 142, points: 84 }));
+    assert.equal(fin.text, 'Off by 1.2 MHz · 84 pts (final)');
+    assert.equal(fin.provisional, false);
+    const rp = revealTopLine(play({ mode: 'replay', status: 'final', call: 142, t: 142, points: 100 }));
+    assert.equal(rp.text, 'Exactly right · 100 pts (practice)');
+    assert.equal(rp.provisional, false);
+  });
+  test('range line only while live, from PlayResult.range', () => {
+    assert.equal(rangeLine(play()), '84 now · likely 61–97 as more players join');
+    assert.equal(
+      rangeLine(play({ points: 100, range: { lo: 100, hi: 100, driftMhz: 0.2 } })),
+      '100 now · unlikely to move much before the close'
+    );
+    assert.equal(rangeLine(play({ status: 'final', range: null })), null);
+    assert.equal(rangeLine(play({ mode: 'replay', status: 'final' })), null);
+    assert.equal(rangeLine(play({ range: null })), null);
+  });
+});
+
 describe('status label and notes (§3.4)', () => {
   test('labels', () => {
     assert.equal(statusLabel(play()), 'LIVE');
@@ -137,8 +168,8 @@ describe('status label and notes (§3.4)', () => {
 
   test('live note shows the countdown to 00:00 UTC', () => {
     const notes = statusNotes(play(), NOON);
-    assert.equal(notes[0], 'LIVE · final result at 00:00 UTC (in 12h 0m)');
-    assert.equal(notes[1], 'Your score moves with the crowd until then.');
+    // V3-B: the range line says the score still moves; no second note.
+    assert.deepEqual(notes, ['LIVE · final result at 00:00 UTC (in 12h 0m)']);
   });
 
   test('live note mentions a moved crowd', () => {

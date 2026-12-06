@@ -6,11 +6,13 @@ import {
   type LabelPlacement,
   LANES_ABOVE,
   LANES_BELOW,
+  MARKER_STYLE,
   countConflicts,
   dialLabels,
   labelWidth,
   lanesUsed,
   layoutLabels,
+  pillText,
 } from './labels.ts';
 import { DIAL_PAD, DIAL_W, xOf } from './dial.ts';
 
@@ -156,12 +158,32 @@ describe('layoutLabels', () => {
 describe('dialLabels (the three dial markers)', () => {
   const region = (ls: DialLabel[], r: 'above' | 'below') => ls.filter((l) => l.region === r);
 
-  test('take / static modes have no labels', () => {
-    assert.deepEqual(dialLabels('take', 100, 100, null), []);
+  test('static mode has no labels', () => {
     assert.deepEqual(dialLabels('static', 100, 100, 142), []);
   });
 
-  test('plain copy: CROWD 102.2 above, YOUR GUESS 101.0 / YOU 101.4 below', () => {
+  test('V3-B #5: step 1 (take) shows only the blue YOU pill, no red marker', () => {
+    const ls = dialLabels('take', 120, 60, null);
+    assert.deepEqual(ls.map((l) => [l.kind, l.region, l.text]), [['take', 'above', 'YOU 100.0']]);
+  });
+
+  test('V3-B #5: YOU and GUESS differ in label, colour, head shape, pill shape and line pattern', () => {
+    const you = MARKER_STYLE.take;
+    const guess = MARKER_STYLE.call;
+    assert.notEqual(you.color, guess.color);
+    assert.equal(you.shape, 'round');
+    assert.equal(guess.shape, 'diamond');
+    assert.notEqual(you.pillRx, guess.pillRx);
+    assert.notEqual(you.dashed, guess.dashed);
+    const youText = pillText('take', 100);
+    const guessText = pillText('call', 100);
+    assert.ok(youText.startsWith('YOU '));
+    assert.ok(guessText.startsWith('GUESS '));
+    // The guess label must not contain "YOU" (it read like the opinion marker).
+    assert.ok(!guessText.includes('YOU'));
+  });
+
+  test('plain copy: CROWD 102.2 above, GUESS 101.0 / YOU 101.4 below', () => {
     const ls = dialLabels('reveal', 134, 130, 142);
     assert.deepEqual(
       region(ls, 'above').map((l) => l.text),
@@ -169,7 +191,7 @@ describe('dialLabels (the three dial markers)', () => {
     );
     assert.deepEqual(
       region(ls, 'below').map((l) => l.text),
-      ['YOUR GUESS 101.0', 'YOU 101.4']
+      ['GUESS 101.0', 'YOU 101.4']
     );
   });
 
@@ -181,10 +203,10 @@ describe('dialLabels (the three dial markers)', () => {
     assert.deepEqual(above(20), ['CROWD 102.2']);
   });
 
-  test('call phase: YOUR GUESS pill above; the YOU label dodges the bare red needle below', () => {
+  test('call phase: GUESS pill above; the YOU label dodges the bare red needle below', () => {
     const all = dialLabels('call', 100, 140, null);
     const pill = region(all, 'above');
-    assert.deepEqual(pill.map((l) => [l.kind, l.text]), [['call', 'YOUR GUESS 102.0']]);
+    assert.deepEqual(pill.map((l) => [l.kind, l.text]), [['call', 'GUESS 102.0']]);
     const ls = region(all, 'below');
     const take = ls.find((l) => l.kind === 'take');
     const call = ls.find((l) => l.kind === 'call');

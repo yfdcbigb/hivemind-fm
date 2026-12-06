@@ -302,19 +302,51 @@
     border-radius: 10px;
     padding: 8px 12px;
   }
-  .score-big {
-    font-family: var(--font-display);
-    font-weight: 900;
-    font-size: 64px;
-    line-height: 1;
-    color: var(--signal);
-    font-variant-numeric: tabular-nums;
-    min-width: 2.2ch;
+  /* V3-B #7 / #2: the score in the top line; dashed + gentle pulse while provisional. */
+  .topline {
+    font-size: 21px;
   }
-  .score-big small {
-    font-size: 16px;
-    color: var(--face);
-    margin-left: 4px;
+  .nowrap {
+    white-space: nowrap;
+  }
+  .score-box {
+    display: inline-block;
+    min-width: 1.6em;
+    padding: 0 6px;
+    border: 3px solid var(--ink);
+    border-radius: 6px;
+    background: var(--signal);
+    text-align: center;
+    line-height: 1.2;
+  }
+  .score-box.provisional {
+    border-style: dashed;
+    animation: provisional 1.8s ease-in-out infinite;
+  }
+  @keyframes provisional {
+    50% {
+      background: var(--face);
+    }
+  }
+  .range {
+    font-size: 14px;
+    font-weight: 800;
+  }
+  /* Re-opens the dismissed hint line (striped bars). */
+  .help-q {
+    display: inline-block;
+    width: 17px;
+    height: 17px;
+    margin-left: 5px;
+    border: var(--outline-sm);
+    border-radius: 50%;
+    background: var(--face);
+    color: var(--ink);
+    font-family: var(--font-display);
+    font-size: 10px;
+    line-height: 1;
+    vertical-align: middle;
+    cursor: pointer;
   }
   /*
    * V3-A P1-11: in caps. The source says "Not quite"; at 15 px the heavy
@@ -324,17 +356,15 @@
     text-transform: uppercase;
     font-family: var(--font-display);
     font-weight: 900;
-    font-size: 15px;
+    font-size: 20px;
     letter-spacing: 0.03em;
-    text-align: right;
-    margin-top: 6px;
+    color: var(--signal);
   }
   .meter-flavour {
     font-family: var(--font-display);
     font-size: 10px;
     letter-spacing: 0.06em;
     opacity: 0.6;
-    text-align: right;
   }
   /* M2-C: the formula is supporting detail, the lead sentence carries the result. */
   .formula {
@@ -420,15 +450,6 @@
   }
 
   /* ---------- end card (§6.5) ---------- */
-  .end-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    font-family: var(--font-display);
-    font-weight: 900;
-    font-size: 17px;
-  }
   .lamp-row {
     display: flex;
     align-items: center;
@@ -601,11 +622,10 @@
   .dot.take {
     background: var(--take);
   }
+  /* V3-B #5: GUESS is a diamond everywhere (YOU is round). */
   .dot.call {
-    width: 4px;
-    height: 13px;
-    border-width: 1.5px;
-    border-radius: 2px;
+    border-radius: 1px;
+    transform: rotate(45deg) scale(0.9);
     background: var(--needle);
   }
   .tuners {
@@ -688,7 +708,8 @@
   .hand:not(.press) {
     display: none;
   }
-  .wiggle {
+  .wiggle,
+  .score-box.provisional {
     animation: none !important;
   }
 }

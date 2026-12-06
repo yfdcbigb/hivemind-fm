@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { DIAL_W, posFromClientX, ticks, valueForKey, xOf } from '../lib/dial';
-import { type DialLabel, LABEL_FONT, LANES_BELOW, dialLabels } from '../lib/labels';
+import { type DialLabel, LABEL_FONT, LANES_BELOW, MARKER_STYLE, dialLabels } from '../lib/labels';
 
 export type DialMode = 'take' | 'call' | 'reveal' | 'static';
 
@@ -51,27 +51,37 @@ const poleEnd = (l: DialLabel): number => {
   return l.anchor === 'middle' ? top : top + PILL_H;
 };
 
-const PILL: Record<DialLabel['kind'], { fill: string; text: string }> = {
-  crowd: { fill: 'var(--signal)', text: 'var(--ink)' },
-  call: { fill: 'var(--needle)', text: 'var(--ink)' },
-  take: { fill: 'var(--take)', text: 'var(--face)' },
-};
-
 const shift = (x: number) => ({ transform: `translateX(${x}px)` });
 
-/** A needle: ink outline under a coloured line, drawn at x = 0 (the group is translated). */
-const Needle = ({ y1, y2, color, width = 3 }: { y1: number; y2: number; color: string; width?: number }) => (
+type NeedleProps = { y1: number; y2: number; color: string; width?: number; dashed?: boolean };
+
+/**
+ * A needle: ink outline under a coloured line, drawn at x = 0 (the group is
+ * translated). `dashed` adds a cream dashed stripe (the GUESS needle, V3-B #5).
+ */
+const Needle = ({ y1, y2, color, width = 3, dashed = false }: NeedleProps) => (
   <>
     <line x1={0} x2={0} y1={y1} y2={y2} stroke="var(--ink)" strokeWidth={width + 3} strokeLinecap="round" />
     <line x1={0} x2={0} y1={y1} y2={y2} stroke={color} strokeWidth={width} strokeLinecap="round" />
+    {dashed && <line x1={0} x2={0} y1={y1} y2={y2} stroke="var(--face)" strokeWidth={1.2} strokeDasharray="2 3" />}
   </>
+);
+
+/** Round blue pin head on the band (YOU). */
+const RoundHead = ({ y }: { y: number }) => (
+  <circle className="pin-stamp" cx={0} cy={y} r={6} fill={MARKER_STYLE.take.color} stroke="var(--ink)" strokeWidth={2} />
+);
+
+/** Red diamond head on the band (GUESS). */
+const DiamondHead = ({ y }: { y: number }) => (
+  <path d={`M0 ${y - 7}L7 ${y}L0 ${y + 7}L-7 ${y}Z`} fill={MARKER_STYLE.call.color} stroke="var(--ink)" strokeWidth={2} strokeLinejoin="round" />
 );
 
 /** Label pill relative to its pole (x = 0). */
 const Pill = ({ l }: { l: DialLabel }) => {
   if (l.text === null) return null;
   const top = pillTop(l);
-  const c = PILL[l.kind];
+  const c = MARKER_STYLE[l.kind];
   return (
     <g>
       <rect
@@ -79,8 +89,8 @@ const Pill = ({ l }: { l: DialLabel }) => {
         y={top}
         width={l.right - l.left}
         height={PILL_H}
-        rx={3}
-        fill={c.fill}
+        rx={c.pillRx}
+        fill={c.color}
         stroke="var(--ink)"
         strokeWidth={1.5}
       />
@@ -116,9 +126,11 @@ const Hand = ({ press = false }: { press?: boolean }) => (
  * tap anywhere on it; arrows ±0.1 MHz, Shift/PageUp/PageDown ±1.0, Home/End.
  * `touch-action: none` is applied only while the dial is interactive.
  *
- * Markers: CROWD (amber) hangs above the band; YOUR GUESS (red) and YOU
- * (blue) hang below it. While guessing, the YOUR GUESS pill rides on the red
- * needle above the band. Label lanes and sides come from `dialLabels`.
+ * Markers: CROWD (amber) hangs above the band; GUESS (red) and YOU (blue)
+ * hang below it. Step 1 shows only the blue needle with its YOU pill; while
+ * guessing, the GUESS pill rides on the red needle above the band. YOU is a
+ * round pin with a solid needle, GUESS a diamond with a dashed needle (V3-B
+ * #5, readable without colour). Label lanes and sides come from `dialLabels`.
  */
 export const Dial = ({
   mode,
@@ -224,20 +236,28 @@ export const Dial = ({
         </g>
       )}
 
-      {/* your take (blue pin) */}
-      {takeLabel && (
+      {/* your take (blue round pin), placed after step 1 */}
+      {takeLabel && mode !== 'take' && (
         <g className="marker instant" style={shift(xOf(take))}>
-          <Needle y1={BAND_Y} y2={poleEnd(takeLabel)} color="var(--take)" width={2} />
-          <circle className="pin-stamp" cx={0} cy={BAND_Y} r={6} fill="var(--take)" stroke="var(--ink)" strokeWidth={2} />
+          <Needle y1={BAND_Y} y2={poleEnd(takeLabel)} color={MARKER_STYLE.take.color} width={2} />
+          <RoundHead y={BAND_Y} />
           <Pill l={takeLabel} />
         </g>
       )}
 
-      {/* the needle: blue while choosing your take, red for the crowd call */}
+      {/* step 1: only the blue YOU needle (no red marker yet); static: a plain needle */}
       {(mode === 'take' || mode === 'static') && (
         <g className="marker instant" style={shift(xOf(take))}>
           <g className={wiggle && mode === 'take' ? 'wiggle' : undefined}>
-            <Needle y1={3} y2={H - 4} color={mode === 'take' ? 'var(--take)' : 'var(--needle)'} />
+            {mode === 'take' && takeLabel ? (
+              <>
+                <Needle y1={poleEnd(takeLabel)} y2={H - 4} color={MARKER_STYLE.take.color} />
+                <circle cx={0} cy={BAND_Y} r={6} fill={MARKER_STYLE.take.color} stroke="var(--ink)" strokeWidth={2} />
+                <Pill l={takeLabel} />
+              </>
+            ) : (
+              <Needle y1={3} y2={H - 4} color="var(--needle)" />
+            )}
           </g>
           {hint && (
             <g transform={`translate(0 ${BAND_Y + 12})`}>
@@ -249,7 +269,8 @@ export const Dial = ({
       {mode === 'call' && callPill && (
         <g className="marker instant" style={shift(xOf(call))}>
           <g className={wiggle ? 'wiggle' : undefined}>
-            <Needle y1={poleEnd(callPill)} y2={BELOW_TOP + PILL_H} color="var(--needle)" />
+            <Needle y1={poleEnd(callPill)} y2={BELOW_TOP + PILL_H} color={MARKER_STYLE.call.color} dashed />
+            <DiamondHead y={BAND_Y} />
             <Pill l={callPill} />
             {/* on the needle, just under the band, pressing on it (the start is ≥ 4 MHz from YOU) */}
             {hint && (
@@ -262,7 +283,8 @@ export const Dial = ({
       )}
       {mode === 'reveal' && callLabel && (
         <g className="marker instant" style={shift(xOf(call))}>
-          <Needle y1={BAND_Y - 16} y2={poleEnd(callLabel)} color="var(--needle)" />
+          <Needle y1={BAND_Y - 16} y2={poleEnd(callLabel)} color={MARKER_STYLE.call.color} dashed />
+          <DiamondHead y={BAND_Y} />
           <Pill l={callLabel} />
         </g>
       )}

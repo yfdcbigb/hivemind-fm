@@ -4,7 +4,7 @@ import { context, showLoginPrompt } from '@devvit/web/client';
 import { type ReactNode, StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { InitResponse, PlayResult } from '../shared/api';
-import { contrastLine, crowdTag, estimateLine, houseNote, revealSentence, tinyCrowdNote } from '../shared/copy';
+import { crowdTag, estimateLine, revealHint } from '../shared/copy';
 import { CENTER, CURVE_DIV, MISS_CUTOFF_MHZ, MISS_FLOOR, formatFm, leanText } from '../shared/scoring';
 import { type ApiResult, apiGet, apiPost } from './api';
 import * as audio from './audio';
@@ -14,7 +14,7 @@ import { EndCard } from './game/EndCard';
 import { Flame } from './game/Flame';
 import { useNow } from './game/hooks';
 import { Logbook } from './game/Logbook';
-import { Reveal } from './game/Reveal';
+import { Reveal, RevealTopLine } from './game/Reveal';
 import { SignalChart } from './game/SignalChart';
 import {
   LAMP_FLIP_MS,
@@ -45,7 +45,7 @@ type Game = {
   rolledOver: boolean;
 };
 
-/** localStorage flag: the hatched-bars explainer chip was dismissed (§6.2). */
+/** localStorage flag: the reveal hint line (striped bars) was dismissed (§6.2, V3-B #7). */
 const HATCH_SEEN_KEY = 'hfm:hatchSeen';
 
 const gameFrom = (init: InitResponse | null): Game => ({
@@ -230,7 +230,6 @@ export const App = () => {
   const [reduced] = useState(prefersReducedMotion);
   const now = useNow();
   const endRef = useRef<HTMLDivElement>(null);
-  const meterRef = useRef<HTMLDivElement>(null);
   const taps = useRef<number[]>([]);
 
   const applyInit = useCallback((res: ApiResult<InitResponse>): void => {
@@ -273,16 +272,12 @@ export const App = () => {
     };
   }, [applyInit]);
 
-  // Fresh reveal: bring the score meter into view just before it counts up,
-  // scrolling as little as possible so the dial stays on screen.
+  // Fresh reveal (V3-B #7): back to the top, where the result line, the chart
+  // and the whole dial fit on one 360×640 screen.
   const freshReveal = game.phase === 'reveal' && game.fresh;
   useEffect(() => {
     if (!freshReveal) return;
-    const id = window.setTimeout(
-      () => meterRef.current?.scrollIntoView({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' }),
-      reduced ? 0 : SCORE_START_MS - 250
-    );
-    return () => window.clearTimeout(id);
+    window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
   }, [freshReveal, reduced]);
 
   // Sound + haptics for a fresh reveal (§5.4), timed to the §5.5 choreography.
@@ -461,14 +456,14 @@ export const App = () => {
           key: 'take',
           text: 'STEP 1 OF 2',
           prompt: 'What do YOU think?',
-          sub: "Drag the blue needle to your honest opinion. This part doesn't score.",
+          sub: "Drag the blue ● YOU needle to your honest opinion. This part doesn't score.",
         }
       : phase === 'call' || phase === 'submitting'
         ? {
             key: 'call',
             text: 'STEP 2 OF 2',
             prompt: 'Where will EVERYONE ELSE land?',
-            sub: "Blue pin = you. Drag the red needle to the middle of everyone's opinions. This is what scores.",
+            sub: "Blue ● = your opinion. Drag the red ◆ GUESS needle to the middle of everyone's opinions. This is what scores.",
           }
         : null;
 
@@ -492,13 +487,12 @@ export const App = () => {
       text: 'The day ended while you were playing, so this one is practice (not scored).',
       cls: 'chip dark note',
     });
-  const tiny = revealed && play.mode === 'onair' ? tinyCrowdNote(play.n, play.status === 'live') : null;
-  if (tiny) chips.push({ key: 'tiny', text: tiny, cls: 'chip amber note' });
-  const house = revealed ? houseNote(play.houseWeight) : null;
-  if (house && !hatchSeen)
+  // V3-B #7: one merged, dismissible hint line (tiny crowd + striped bars).
+  const hint = revealed ? revealHint(play.n, play.status === 'live' && play.mode === 'onair') : null;
+  if (hint && !hatchSeen)
     chips.push({
       key: 'hatch',
-      text: house,
+      text: hint,
       cls: 'chip note',
       onTap: () => {
         writeLocal(HATCH_SEEN_KEY, '1');
@@ -538,14 +532,8 @@ export const App = () => {
             {revealed ? (
               <>
                 {revisitLine && <p className="kicker">{revisitLine}</p>}
-                {/* M2-C: the result in one plain sentence, before any chart or formula */}
-                <p
-                  className={`lead${animate ? ' fade' : ''}`}
-                  style={animate ? { animationDelay: `${SCORE_START_MS}ms` } : undefined}
-                >
-                  {revealSentence(play.call, play.t, play.status === 'live' && play.mode === 'onair', play.n)}
-                </p>
-                <p className="prompt">{contrastLine(play.take, play.t, b.poleA, b.poleB, play.n)}</p>
+                {/* V3-B #7: ONE result line; the dial pills carry the guess and crowd values */}
+                <RevealTopLine play={play} animate={animate} />
               </>
             ) : step ? (
               <>
@@ -577,15 +565,28 @@ export const App = () => {
           )}
 
           <Radio knob={revealed ? play.call : shownValue} shake={lockedOn}>
+            {/* V3-B #7: no readout on the reveal (it repeated the crowd pill) */}
             {phase === 'submitting' ? (
               <Readout main="TUNING…" sub="" tuning />
-            ) : (
-              <Readout main={readoutMain} sub={readoutLean} compact={revealed} />
+            ) : revealed ? null : (
+              <Readout main={readoutMain} sub={readoutLean} />
             )}
             <div className="dial-window">
               {revealed && (
                 <>
-                  <p className="chart-head num">{chartHeader(play)}</p>
+                  <p className="chart-head num">
+                    {chartHeader(play)}
+                    {hint && hatchSeen && (
+                      <button
+                        type="button"
+                        className="help-q"
+                        aria-label="What are the striped bars?"
+                        onClick={() => setHatchSeen(false)}
+                      >
+                        ?
+                      </button>
+                    )}
+                  </p>
                   {estimateLine(play.n) && <p className="chart-head est num">{estimateLine(play.n)}</p>}
                   <SignalChart bins={play.hist} t={play.t} animate={animate} />
                 </>
@@ -658,7 +659,6 @@ export const App = () => {
                 poleB={b.poleB}
                 now={now}
                 animate={animate}
-                meterRef={meterRef}
                 onNext={() => endRef.current?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' })}
               />
               <div ref={endRef}>

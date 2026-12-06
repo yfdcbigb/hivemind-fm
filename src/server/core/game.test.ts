@@ -468,6 +468,35 @@ describe('pure builders', () => {
     assert.equal(r.formula, '100 × e^(−2.0²/8) = 61');
     assert.equal(r.band, 'SOME STATIC');
     assert.equal(r.bars, 4);
+    // V3-B #2: a final score has no range.
+    assert.equal(r.range, null);
+  });
+
+  test('buildPlayResult: live on-air play carries a likely range around its score (V3-B #2)', () => {
+    const base = {
+      day: 2,
+      no: 2,
+      hist: histFromTakes([120, 160, 170]),
+      prior: priorFromLean(50, 20),
+      closed: false,
+      tFinal: null,
+      streak: 1,
+      alreadyPlayed: false,
+    };
+    const r = buildPlayResult({
+      ...base,
+      record: { take: 120, call: 130, live: null, final: null, at: 0, mode: 'onair', shared: false },
+    });
+    assert.equal(r.status, 'live');
+    assert.ok(r.range);
+    assert.ok(r.range.lo <= r.points && r.points <= r.range.hi);
+    assert.ok(r.range.lo < r.range.hi);
+    assert.ok(r.range.driftMhz >= 0.2);
+    const rp = buildPlayResult({
+      ...base,
+      record: { take: 120, call: 130, live: null, final: null, at: 0, mode: 'replay', shared: false },
+    });
+    assert.equal(rp.range, null);
   });
 });
 

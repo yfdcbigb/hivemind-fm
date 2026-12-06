@@ -120,17 +120,20 @@ export const contrastLine = (
   return `${youText}; ${themText}.`;
 };
 
-/** Shown on a live reveal while fewer than TINY_CROWD_N real players have played. */
-export const tinyCrowdNote = (n: number, live: boolean): string | null =>
-  live && n < TINY_CROWD_N
-    ? "You're one of the first listeners. Check back later today to see how the room moved."
-    : null;
+/** The striped-bars explainer shows while the house estimate is ≥ 10 % of the weight. */
+export const HOUSE_NOTE_MIN = 0.1;
 
-/** One plain line about the house estimate, only while it still matters (≥ 10 %). */
-export const houseNote = (houseWeight: number): string | null =>
-  houseWeight >= 0.1
-    ? 'Striped bars are our starting guess for the crowd. They fade as more people play.'
-    : null;
+/**
+ * V3-B #7: ONE dismissible hint line on the reveal (it merges the old
+ * tiny-crowd note and the striped-bars note). Null once neither applies.
+ * - house estimate still ≥ 10 %: `Striped bars = our starting guess. They fade as real players join.`
+ * - plus a live on-air day with < 5 real players: `… Check back later today.`
+ */
+export const revealHint = (n: number, live: boolean): string | null => {
+  if (houseWeight(n) < HOUSE_NOTE_MIN) return null;
+  const base = 'Striped bars = our starting guess. They fade as real players join.';
+  return live && n < TINY_CROWD_N ? `${base} Check back later today.` : base;
+};
 
 /** `leans Delicacy` / `right in the middle` (poles as given, not upper-cased). */
 export const leanPlain = (p: number, poleA: string, poleB: string): string => {

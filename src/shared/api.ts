@@ -1,5 +1,5 @@
 import type { PlayMode } from './day.ts';
-import type { Band, HistBin } from './scoring.ts';
+import type { Band, HistBin, ScoreRange } from './scoring.ts';
 
 // ---------- game API (design §7.3) ----------
 
@@ -101,6 +101,12 @@ export type PlayResult = {
   submitPoints: number;
   /** Final score after close (null while live). */
   finalPoints: number | null;
+  /**
+   * Likely final score range while the score is provisional (live on-air
+   * play): the score if T moves by its plausible drift (scoring.liveScoreRange).
+   * Null for final scores and practice replays.
+   */
+  range: ScoreRange | null;
   /** d = |call − T| / 10 MHz */
   offMhz: number;
   /** `100 × e^(−1.2²/8) = 84` */

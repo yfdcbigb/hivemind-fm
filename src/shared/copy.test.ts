@@ -8,11 +8,10 @@ import {
   crowdMarker,
   crowdTag,
   estimateLine,
-  houseNote,
   housePct,
   leanPlain,
+  revealHint,
   revealSentence,
-  tinyCrowdNote,
   whyPlaceholder,
 } from './copy.ts';
 import { band } from './scoring.ts';
@@ -119,17 +118,20 @@ describe('contrastLine (your opinion vs the crowd)', () => {
   });
 });
 
-describe('tiny crowd and house notes', () => {
-  test('tiny crowd only on a live day with < 5 players', () => {
-    assert.match(tinyCrowdNote(1, true) ?? '', /^You're one of the first listeners\./);
-    assert.ok(tinyCrowdNote(4, true));
-    assert.equal(tinyCrowdNote(5, true), null);
-    assert.equal(tinyCrowdNote(2, false), null);
+describe('revealHint (V3-B #7: one merged hint line)', () => {
+  const base = 'Striped bars = our starting guess. They fade as real players join.';
+  test('tiny live crowd: striped bars + check back later, in one line', () => {
+    assert.equal(revealHint(1, true), `${base} Check back later today.`);
+    assert.equal(revealHint(4, true), `${base} Check back later today.`);
   });
-  test('house note only while the house estimate matters (≥ 10 %)', () => {
-    assert.ok(houseNote(0.91));
-    assert.ok(houseNote(0.1));
-    assert.equal(houseNote(0.0446), null);
+  test('no "check back" from 5 players or once the day is over', () => {
+    assert.equal(revealHint(5, true), base);
+    assert.equal(revealHint(2, false), base);
+  });
+  test('gone once the house estimate is under 10 % (n > 90)', () => {
+    assert.equal(revealHint(90, true), base);
+    assert.equal(revealHint(91, true), null);
+    assert.equal(revealHint(300, false), null);
   });
 });
 

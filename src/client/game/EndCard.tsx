@@ -7,7 +7,6 @@ import { WHY_MAX, sanitizeWhy, shareText, unescapeMarkdown } from '../../shared/
 import { apiPost } from '../api';
 import { toast } from '../toast';
 import { absoluteUrl, lamps, nextBroadcastIn, postUrl, statusLabel, subredditUrl } from '../lib/format';
-import { SignalBars } from './SignalBars';
 import { LAMP_FLIP_MS } from './timing';
 
 type ShareState =
@@ -97,7 +96,10 @@ const copy = async (text: string): Promise<boolean> => {
   }
 };
 
-/** End card (design §6.5): score, streak, stats, post to the comments, countdown. */
+/**
+ * End card (design §6.5): streak, stats, post to the comments, countdown.
+ * V3-B #7: no "N PTS SO FAR" header; the score is in the reveal's top line.
+ */
 export const EndCard = ({ init, play, now, animate, onLogbook }: EndCardProps) => {
   const [why, setWhy] = useState('');
   const [share, setShare] = useState<ShareState>(
@@ -154,13 +156,6 @@ export const EndCard = ({ init, play, now, animate, onLogbook }: EndCardProps) =
 
   return (
     <section className="card flex flex-col gap-3">
-      <div className="end-head num">
-        <span>
-          #{play.no} · {play.points} PTS{label === 'LIVE' ? ' SO FAR' : label === 'REPLAY' ? ' · PRACTICE' : ' · FINAL'}
-        </span>
-        <SignalBars bars={play.bars} />
-      </div>
-
       <div className="lamp-row num">
         <span className="kicker">STREAK</span>
         <span className="lamps" role="img" aria-label={`Streak ${play.streak}`}>

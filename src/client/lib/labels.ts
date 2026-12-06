@@ -1,6 +1,6 @@
 /**
- * Dial marker label layout (design §6.4, M2-C wording: `CROWD 102.2`,
- * `YOUR GUESS 101.0`, `YOU 101.4`). Pure and DOM-free so it runs under `node --test`.
+ * Dial marker label layout (design §6.4; V3-B wording: `CROWD 102.2`,
+ * `GUESS 101.0`, `YOU 101.4`). Pure and DOM-free so it runs under `node --test`.
  *
  * Each marker is a vertical needle ("pole") that runs from the band to its
  * label. Labels live in horizontal lanes beside the band; lane 0 is the lane
@@ -19,7 +19,7 @@
  *
  * Three wide labels in one stack can form a cycle with no clean layout (each
  * label must cover a neighbour's pole), so the dial splits them into two
- * regions (`dialLabels`): CROWD above the band, YOUR GUESS / YOU hanging
+ * regions (`dialLabels`): CROWD above the band, GUESS / YOU hanging
  * below it. Two labels in a region always have a clean layout.
  */
 import { formatFm } from '../../shared/scoring.ts';
@@ -221,23 +221,53 @@ const place = (
   });
 
 /**
- * Pill texts (M2-C plain words): `YOU 101.4`, `YOUR GUESS 101.0`, `CROWD 102.2`.
+ * Pill texts: `YOU 101.4`, `GUESS 101.0`, `CROWD 102.2` (V3-B: the guess
+ * label no longer contains "YOU", so the two player markers read apart).
  * The crowd pill reads `EST. 99.7` while the crowd is mostly the house
  * estimate (`n` real players < 20, V3-A); without `n` it says CROWD.
  */
 export const pillText = (kind: DialLabelKind, p: number, n: number | null = null): string => {
-  const tag = kind === 'take' ? 'YOU' : kind === 'call' ? 'YOUR GUESS' : n === null ? 'CROWD' : crowdTag(n);
+  const tag = kind === 'take' ? 'YOU' : kind === 'call' ? 'GUESS' : n === null ? 'CROWD' : crowdTag(n);
   return `${tag} ${formatFm(p)}`;
+};
+
+export type MarkerShape = 'round' | 'diamond' | 'none';
+
+export type MarkerStyle = {
+  /** CSS colour of the needle and pill. */
+  color: string;
+  /** Pill text colour. */
+  text: string;
+  /** Head drawn where the needle crosses the band. */
+  shape: MarkerShape;
+  /** Pill corner radius (SVG units): capsule for YOU, square for GUESS. */
+  pillRx: number;
+  /** Dashed cream stripe down the needle (GUESS only). */
+  dashed: boolean;
+};
+
+/**
+ * V3-B #5: the blue opinion marker and the red guess marker differ in colour
+ * AND in shape, label and line pattern, so they read apart without colour
+ * vision: YOU = round pin, capsule pill, solid needle; GUESS = diamond, square
+ * pill, dashed needle.
+ */
+export const MARKER_STYLE: Record<DialLabelKind, MarkerStyle> = {
+  take: { color: 'var(--take)', text: 'var(--face)', shape: 'round', pillRx: 6.5, dashed: false },
+  call: { color: 'var(--needle)', text: 'var(--ink)', shape: 'diamond', pillRx: 0, dashed: true },
+  crowd: { color: 'var(--signal)', text: 'var(--ink)', shape: 'none', pillRx: 3, dashed: false },
 };
 
 /**
  * Marker labels for the dial in each mode:
- * - `take` / `static`: none (the readout shows the value).
- * - `call`: `YOUR GUESS 101.0` above the band on the red needle, `YOU 101.4`
+ * - `static`: none.
+ * - `take`: only `YOU 101.4`, above the band on the blue needle (V3-B #5:
+ *   step 1 shows no red marker at all).
+ * - `call`: `GUESS 101.0` above the band on the red needle, `YOU 101.4`
  *   below it. Below the band the red needle is a bare pole reaching the lane
  *   next to the band, so the YOU label hangs in the far lane or flips sides to
  *   dodge it.
- * - `reveal`: `CROWD 102.2` above the band; `YOUR GUESS 101.0` and `YOU 101.4`
+ * - `reveal`: `CROWD 102.2` above the band; `GUESS 101.0` and `YOU 101.4`
  *   below it.
  */
 export const dialLabels = (
@@ -249,6 +279,7 @@ export const dialLabels = (
   n: number | null = null
 ): DialLabel[] => {
   const takeText = pillText('take', take);
+  if (mode === 'take') return place('above', [input('take', take, takeText)], LANES_ABOVE);
   if (mode === 'call') {
     const needle: Item = { ...input('call', call, null), poleLane: NEAR_LANE };
     return [

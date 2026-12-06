@@ -20,6 +20,7 @@ import {
   furtherThan,
   isEstimate,
   leanOf,
+  offMhz,
 } from '../../shared/scoring.ts';
 
 /** `1 listener` / `3 listeners` */
@@ -65,12 +66,51 @@ export const statusNotes = (
     return lines;
   }
   const lines = [`LIVE · final result at 00:00 UTC (in ${formatCountdown(play.closesAt - nowMs)})`];
-  lines.push(
-    play.submitPoints !== play.points
-      ? `You had ${play.submitPoints} when you played; the crowd has moved since.`
-      : 'Your score moves with the crowd until then.'
-  );
+  // V3-B: "your score moves with the crowd" is now said by the range line.
+  if (play.submitPoints !== play.points) {
+    lines.push(`You had ${play.submitPoints} when you played; the crowd has moved since.`);
+  }
   return lines;
+};
+
+export type TopLine = {
+  /** `Off by 4.1 MHz` / `Exactly right` */
+  lead: string;
+  points: number;
+  /** `pts so far` / `pts (final)` / `pts (practice)` */
+  suffix: string;
+  /** Live score: drawn in a dashed box (V3-B #2). */
+  provisional: boolean;
+  /** `Off by 4.1 MHz · 18 pts so far` */
+  text: string;
+};
+
+/**
+ * V3-B #7: the ONE top line of the reveal (the dial pills carry the guess and
+ * crowd values, so the line only says how far off and the score).
+ */
+export const revealTopLine = (
+  play: Pick<PlayResult, 'call' | 't' | 'points' | 'mode' | 'status'>
+): TopLine => {
+  const d = offMhz(play.call, play.t);
+  const lead = d === 0 ? 'Exactly right' : `Off by ${d.toFixed(1)} MHz`;
+  const label = statusLabel(play);
+  const suffix = label === 'LIVE' ? 'pts so far' : label === 'FINAL' ? 'pts (final)' : 'pts (practice)';
+  return { lead, points: play.points, suffix, provisional: label === 'LIVE', text: `${lead} · ${play.points} ${suffix}` };
+};
+
+/**
+ * V3-B #2: the honest range under a provisional score:
+ * `18 now · likely 10–40 as more players join` (from `PlayResult.range`,
+ * scoring.liveScoreRange). Null for final / practice scores.
+ */
+export const rangeLine = (
+  play: Pick<PlayResult, 'points' | 'range' | 'mode' | 'status'>
+): string | null => {
+  if (statusLabel(play) !== 'LIVE' || !play.range) return null;
+  const { lo, hi } = play.range;
+  if (lo === hi) return `${play.points} now · unlikely to move much before the close`;
+  return `${play.points} now · likely ${lo}–${hi} as more players join`;
 };
 
 /**
