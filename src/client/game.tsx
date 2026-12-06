@@ -7,12 +7,12 @@ import type { InitResponse } from '../shared/api';
 // Temporary platform-spike screen (see ../docs/platform-spike.md).
 // Replaced by the real game UI in the next milestone.
 
-const callApi = async (path: string, method: 'GET' | 'POST') => {
+const callApi = async (path: string, method: 'GET' | 'POST', body = '{}') => {
   try {
     const res = await fetch(path, {
       method,
       headers: { 'Content-Type': 'application/json' },
-      ...(method === 'POST' ? { body: '{}' } : {}),
+      ...(method === 'POST' ? { body } : {}),
     });
     const text = await res.text();
     return `HTTP ${res.status}\n${text}`;
@@ -40,10 +40,10 @@ export const App = () => {
     void init();
   }, []);
 
-  const run = async (path: string, method: 'GET' | 'POST') => {
+  const run = async (path: string, method: 'GET' | 'POST', body?: string) => {
     setBusy(true);
     setOutput(`${method} ${path} …`);
-    setOutput(`${method} ${path}\n${await callApi(path, method)}`);
+    setOutput(`${method} ${path}\n${await callApi(path, method, body)}`);
     setBusy(false);
   };
 
@@ -77,6 +77,32 @@ export const App = () => {
           onClick={() => void run('/api/spike/status', 'GET')}
         >
           Status
+        </button>
+      </div>
+      {/* M1 server checks on a broadcast post (temporary, until the real UI). */}
+      <div className="flex flex-wrap justify-center gap-2">
+        <button className={buttonClass} disabled={busy} onClick={() => void run('/api/init', 'GET')}>
+          Init
+        </button>
+        <button
+          className={buttonClass}
+          disabled={busy}
+          onClick={() => void run('/api/submit', 'POST', JSON.stringify({ take: 134, call: 130 }))}
+        >
+          Submit 101.4 / 101.0
+        </button>
+        <button className={buttonClass} disabled={busy} onClick={() => void run('/api/signal', 'GET')}>
+          Signal
+        </button>
+        <button
+          className={buttonClass}
+          disabled={busy}
+          onClick={() => void run('/api/share', 'POST', JSON.stringify({ why: 'spike share test' }))}
+        >
+          Share
+        </button>
+        <button className={buttonClass} disabled={busy} onClick={() => void run('/api/logbook', 'GET')}>
+          Logbook
         </button>
       </div>
       <pre className="w-full max-w-xl whitespace-pre-wrap break-all text-xs bg-gray-100 dark:bg-gray-800 p-3 rounded">

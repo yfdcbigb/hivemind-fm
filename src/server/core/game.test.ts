@@ -1,0 +1,363 @@
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { harness, type Harness } from '../test/harness.ts';
+import { closeDay, ensureDay } from './days.ts';
+import {
+  buildPlayResult,
+  getInit,
+  getLogbook,
+  getSignal,
+  parseSubmitBody,
+  sharePlay,
+  submitPlay,
+  userSummary,
+} from './game.ts';
+import { KEYS, parseUserHash, readDay, readPlay, readUser } from './store.ts';
+import { histFromTakes, priorFromLean } from '../../shared/scoring.ts';
+
+const alice = { userId: 't2_alice', username: 'alice' };
+const bob = { userId: 't2_bob', username: 'bob' };
+const anon = { userId: undefined, username: undefined };
+
+const setupDay = async (h: Harness, day: number) => {
+  await ensureDay(h, day);
+  const rec = await readDay(h.redis, day);
+  assert.ok(rec?.postId);
+  return rec.postId;
+};
+
+const okValue = <T>(r: { ok: true; value: T } | { ok: false; message: string }): T => {
+  if (!r.ok) throw new Error(`expected ok, got ${r.message}`);
+  return r.value;
+};
+
+describe('parseSubmitBody (validation + clamping)', () => {
+  test('integers pass through, others are rounded and clamped', () => {
+    assert.deepEqual(parseSubmitBody({ take: 134, call: 130 }), { take: 134, call: 130 });
+    assert.deepEqual(parseSubmitBody({ take: 250, call: -3 }), { take: 200, call: 0 });
+    assert.deepEqual(parseSubmitBody({ take: 133.6, call: 0.4 }), { take: 134, call: 0 });
+  });
+
+  test('missing / non-numeric / NaN bodies are rejected', () => {
+    assert.equal(parseSubmitBody(null), null);
+    assert.equal(parseSubmitBody({ take: '134', call: 130 }), null);
+    assert.equal(parseSubmitBody({ take: 134 }), null);
+    assert.equal(parseSubmitBody({ take: Number.NaN, call: 1 }), null);
+    assert.equal(parseSubmitBody({ take: Infinity, call: 1 }), null);
+  });
+});
+
+describe('POST /api/submit', () => {
+  test('401 logged out, 400 bad body, 404 not a broadcast post', async () => {
+    const h = harness(3);
+    const postId = await setupDay(h, 3);
+    const r401 = await submitPlay(h, anon, postId, { take: 1, call: 1 });
+    assert.ok(!r401.ok && r401.code === 401);
+    const r400 = await submitPlay(h, alice, postId, { take: 'x' });
+    assert.ok(!r400.ok && r400.code === 400);
+    const r404 = await submitPlay(h, alice, 't3_spike', { take: 1, call: 1 });
+    assert.ok(!r404.ok && r404.code === 404);
+  });
+
+  test('first listener: T blends house + you, pins shown, no percentile', async () => {
+    const h = harness(3);
+    const postId = await setupDay(h, 3);
+    const p = okValue(await submitPlay(h, alice, postId, { take: 134, call: 120 }));
+    assert.equal(p.mode, 'onair');
+    assert.equal(p.status, 'live');
+    assert.equal(p.n, 1);
+    assert.equal(p.houseWeight, Math.round((10 / 11) * 10_000) / 10_000);
+    assert.deepEqual(p.pins, [134]);
+    assert.equal(p.percentile, null);
+    assert.equal(p.hist.length, 20);
+    assert.equal(p.hist[13]?.real, 1);
+    assert.equal(p.streak, 1);
+    assert.equal(p.alreadyPlayed, false);
+    assert.equal(p.counted, true);
+    assert.equal(p.submitPoints, p.points);
+    assert.equal(p.closesAt, Date.UTC(2026, 11, 10));
+    // Stored play + counters.
+    const stored = await readPlay(h.redis, 3, alice.userId);
+    assert.equal(stored?.live, p.points);
+    assert.equal(await h.redis.hGet(KEYS.takes(3), '134'), '1');
+    assert.equal(await h.redis.get(KEYS.n(3)), '1');
+    const user = await readUser(h.redis, alice.userId);
+    assert.equal(user.name, 'alice');
+    assert.equal(user.played, 1);
+  });
+
+  test('one play per user per day: retry returns the stored result, counts once', async () => {
+    const h = harness(3);
+    const postId = await setupDay(h, 3);
+    const first = okValue(await submitPlay(h, alice, postId, { take: 150, call: 140 }));
+    const second = okValue(await submitPlay(h, alice, postId, { take: 10, call: 10 }));
+    assert.equal(second.alreadyPlayed, true);
+    assert.equal(second.take, 150);
+    assert.equal(second.call, 140);
+    assert.equal(second.points, first.points);
+    assert.equal(await h.redis.get(KEYS.n(3)), '1');
+    assert.equal(await h.redis.hGet(KEYS.takes(3), '10'), undefined);
+    assert.equal((await readUser(h.redis, alice.userId)).played, 1);
+  });
+
+  test('double-tap (parallel submits) → one histogram increment', async () => {
+    const h = harness(3);
+    const postId = await setupDay(h, 3);
+    const [a, b] = await Promise.all([
+      submitPlay(h, alice, postId, { take: 150, call: 140 }),
+      submitPlay(h, alice, postId, { take: 150, call: 140 }),
+    ]);
+    assert.ok(a.ok && b.ok);
+    assert.equal(await h.redis.get(KEYS.n(3)), '1');
+  });
+
+  test('live score moves with the crowd; percentile unlocks at 5', async () => {
+    const h = harness(3);
+    const postId = await setupDay(h, 3);
+    okValue(await submitPlay(h, alice, postId, { take: 180, call: 150 }));
+    for (let i = 0; i < 4; i++) {
+      okValue(
+        await submitPlay(h, { userId: `t2_u${i}`, username: `u${i}` }, postId, {
+          take: 100 + i * 10,
+          call: 100,
+        })
+      );
+    }
+    const s = okValue(await getSignal(h, alice, postId));
+    assert.equal(s.n, 5);
+    assert.equal(s.percentile, 1); // highest take of 5
+    assert.equal(s.alreadyPlayed, true);
+  });
+
+  test('streak across days: #3, #4, #5 → 3; skip #6, play #7 → 1, best 3', async () => {
+    const h = harness(3);
+    for (const d of [3, 4, 5, 7]) {
+      h.at(d, 10);
+      const postId = await setupDay(h, d);
+      const p = okValue(await submitPlay(h, alice, postId, { take: 100, call: 100 }));
+      if (d === 5) assert.equal(p.streak, 3);
+      if (d === 7) assert.equal(p.streak, 1);
+    }
+    const u = await readUser(h.redis, alice.userId);
+    assert.equal(u.maxStreak, 3);
+    assert.equal(u.lastDay, 7);
+    assert.equal(u.played, 4);
+  });
+
+  test("replay: #7's post at 00:01 on day #8 → closes #7, scored vs T_final, not counted", async () => {
+    const h = harness(7, 20);
+    const postId = await setupDay(h, 7);
+    okValue(await submitPlay(h, bob, postId, { take: 120, call: 120 }));
+    h.at(8, 0, 1);
+    const p = okValue(await submitPlay(h, alice, postId, { take: 150, call: 125 }));
+    assert.equal(p.mode, 'replay');
+    assert.equal(p.status, 'final');
+    assert.equal(p.counted, false);
+    const rec = await readDay(h.redis, 7);
+    assert.equal(rec?.status, 'closed');
+    assert.equal(p.t, rec?.tFinal);
+    assert.equal(p.finalPoints, p.points);
+    assert.equal(await h.redis.get(KEYS.n(7)), '1');
+    assert.equal(await h.redis.hGet(KEYS.takes(7), '150'), undefined);
+    const u = await readUser(h.redis, alice.userId);
+    assert.equal(u.streak, 0);
+    assert.equal(u.played, 0);
+  });
+
+  test('future broadcast → 409', async () => {
+    const h = harness(5);
+    const postId = await setupDay(h, 5);
+    h.at(4);
+    const r = await submitPlay(h, alice, postId, { take: 1, call: 1 });
+    assert.ok(!r.ok && r.code === 409);
+  });
+});
+
+describe('GET /api/init', () => {
+  test('not a broadcast post → notBroadcast (spike screens still get username)', async () => {
+    const h = harness(3);
+    const init = await getInit(h, alice, 't3_whatever');
+    assert.equal(init.mode, 'notBroadcast');
+    assert.equal(init.username, 'alice');
+    assert.equal(init.day, null);
+  });
+
+  test('no distribution or T before playing; play included afterwards', async () => {
+    const h = harness(3);
+    const postId = await setupDay(h, 3);
+    okValue(await submitPlay(h, bob, postId, { take: 120, call: 120 }));
+    const before = await getInit(h, alice, postId);
+    assert.equal(before.mode, 'onair');
+    assert.equal(before.play, null);
+    assert.equal(before.listeners, 1);
+    assert.equal(before.broadcast?.subject, 'Pineapple on pizza');
+    assert.equal(before.closesAt, Date.UTC(2026, 11, 10));
+    assert.equal(before.user?.played, 0);
+    assert.ok(!JSON.stringify(before).includes('"hist"'));
+
+    okValue(await submitPlay(h, alice, postId, { take: 140, call: 130 }));
+    const after = await getInit(h, alice, postId);
+    assert.equal(after.play?.alreadyPlayed, true);
+    assert.equal(after.play?.n, 2);
+    assert.equal(after.user?.streak, 1);
+    // Stats fall back to today's live score while the day is open.
+    assert.equal(after.user?.avg, after.play?.points);
+  });
+
+  test('logged out → loggedOut mode, no user', async () => {
+    const h = harness(3);
+    const postId = await setupDay(h, 3);
+    const init = await getInit(h, anon, postId);
+    assert.equal(init.mode, 'loggedOut');
+    assert.equal(init.username, 'anonymous');
+    assert.equal(init.user, null);
+  });
+
+  test('yesterday line shows the final crowd and your final score', async () => {
+    const h = harness(2);
+    const post2 = await setupDay(h, 2);
+    okValue(await submitPlay(h, alice, post2, { take: 110, call: 104 }));
+    h.at(3, 0, 5);
+    await closeDay(h, 2);
+    const post3 = await setupDay(h, 3);
+    const init = await getInit(h, alice, post3);
+    const rec2 = await readDay(h.redis, 2);
+    assert.equal(init.yesterday?.day, 2);
+    assert.equal(init.yesterday?.subject, 'Reclining your seat on a plane');
+    assert.equal(init.yesterday?.tFinal, rec2?.tFinal);
+    assert.equal(init.yesterday?.n, 1);
+    assert.equal(typeof init.yesterday?.yourFinal, 'number');
+    assert.equal(init.user?.streak, 1); // played yesterday, not yet today
+    assert.equal(init.user?.avg, init.yesterday?.yourFinal);
+  });
+});
+
+describe('POST /api/share', () => {
+  test('runAs USER reply under the pinned comment, then 409', async () => {
+    const h = harness(3);
+    const postId = await setupDay(h, 3);
+    okValue(await submitPlay(h, alice, postId, { take: 134, call: 130 }));
+    const s = okValue(await sharePlay(h, alice, postId, { why: '  ham needs a friend\n' }));
+    assert.equal(s.mode, 'user');
+    assert.equal(s.userError, null);
+    const call = h.io.calls.find((c) => c.kind === 'user');
+    assert.ok(call?.kind === 'user');
+    assert.equal(call.parentId, (await readDay(h.redis, 3))?.commentId);
+    assert.ok(call.text.startsWith('📻 HIVEMIND FM #3 · Pineapple on pizza'));
+    assert.ok(call.text.includes('"ham needs a friend"'));
+    assert.ok(call.text.includes('(LIVE)!<'));
+    assert.equal((await readPlay(h.redis, 3, alice.userId))?.shared, true);
+    const again = await sharePlay(h, alice, postId, {});
+    assert.ok(!again.ok && again.code === 409);
+    const signal = okValue(await getSignal(h, alice, postId));
+    assert.equal(signal.shared, true);
+  });
+
+  test('USER fails → app account posts structured text only', async () => {
+    const h = harness(3);
+    const postId = await setupDay(h, 3);
+    okValue(await submitPlay(h, alice, postId, { take: 134, call: 130 }));
+    h.io.failUser = true;
+    const s = okValue(await sharePlay(h, alice, postId, { why: 'secret why' }));
+    assert.equal(s.mode, 'app');
+    assert.equal(s.userError, 'USER scope not granted');
+    assert.ok(s.text.startsWith('u/alice tuned in: take 101.4 FM (leans Delicacy) · >!'));
+    assert.ok(!s.text.includes('secret'));
+  });
+
+  test('both fail → 502 and the play stays unshared', async () => {
+    const h = harness(3);
+    const postId = await setupDay(h, 3);
+    okValue(await submitPlay(h, alice, postId, { take: 134, call: 130 }));
+    h.io.failUser = true;
+    h.io.failApp = true;
+    const r = await sharePlay(h, alice, postId, {});
+    assert.ok(!r.ok && r.code === 502);
+    assert.equal((await readPlay(h.redis, 3, alice.userId))?.shared, false);
+  });
+
+  test('URL in why → 400; no play → 404; logged out → 401', async () => {
+    const h = harness(3);
+    const postId = await setupDay(h, 3);
+    const r404 = await sharePlay(h, alice, postId, {});
+    assert.ok(!r404.ok && r404.code === 404);
+    okValue(await submitPlay(h, alice, postId, { take: 134, call: 130 }));
+    const r400 = await sharePlay(h, alice, postId, { why: 'see https://x.com' });
+    assert.ok(!r400.ok && r400.code === 400);
+    const r401 = await sharePlay(h, anon, postId, {});
+    assert.ok(!r401.ok && r401.code === 401);
+  });
+});
+
+describe('GET /api/logbook', () => {
+  test('last broadcasts newest first + yesterday top tuners', async () => {
+    const h = harness(1);
+    for (const d of [1, 2, 3]) {
+      h.at(d, 9);
+      const postId = await setupDay(h, d);
+      okValue(await submitPlay(h, alice, postId, { take: 100, call: 100 }));
+      okValue(await submitPlay(h, bob, postId, { take: 140, call: 60 }));
+      h.at(d + 1, 0, 1);
+      await closeDay(h, d);
+    }
+    h.at(4, 8);
+    const lb = await getLogbook(h, alice);
+    assert.deepEqual(
+      lb.entries.map((e) => e.day),
+      [3, 2, 1]
+    );
+    assert.equal(lb.entries[0]?.status, 'closed');
+    assert.equal(lb.entries[0]?.n, 2);
+    assert.equal(typeof lb.entries[0]?.yourFinal, 'number');
+    assert.equal(lb.topTuners.length, 2);
+    assert.equal(lb.topTuners[0]?.rank, 1);
+    assert.ok((lb.topTuners[0]?.points ?? 0) >= (lb.topTuners[1]?.points ?? 0));
+    assert.equal(lb.topTuners[0]?.name, 'alice');
+  });
+});
+
+describe('pure builders', () => {
+  test('userSummary: final stats + live fallback for the open day', () => {
+    const u = parseUserHash({
+      name: 'abc',
+      streak: '4',
+      maxStreak: '9',
+      lastDay: '3',
+      played: '9',
+      totalFinal: '568',
+      scored: '8',
+      best: '92',
+      hits80: '3',
+    });
+    const s = userSummary(u, 4, 71);
+    assert.equal(s.played, 9);
+    assert.equal(s.avg, Math.round((568 + 71) / 9));
+    assert.equal(s.best, 92);
+    assert.equal(s.hits80, 3);
+    assert.equal(s.streak, 4);
+    assert.equal(userSummary(u, 5, null).streak, 0);
+    assert.equal(userSummary(u, 5, null).streakLost, true);
+    assert.equal(userSummary(parseUserHash({}), 1, null).avg, null);
+  });
+
+  test('buildPlayResult: closed day uses T_final, not the live blend', () => {
+    const r = buildPlayResult({
+      day: 2,
+      record: { take: 120, call: 130, live: 50, final: 60, at: 0, mode: 'onair', shared: false },
+      hist: histFromTakes([120, 160, 170]),
+      prior: priorFromLean(50, 20),
+      closed: true,
+      tFinal: 150,
+      streak: 2,
+      alreadyPlayed: true,
+    });
+    assert.equal(r.t, 150);
+    assert.equal(r.points, 60);
+    assert.equal(r.status, 'final');
+    assert.equal(r.finalPoints, 60);
+    assert.equal(r.submitPoints, 50);
+    assert.equal(r.formula, '100 − 20 × 2.0 = 60');
+    assert.equal(r.band, 'SOME STATIC');
+    assert.equal(r.bars, 3);
+  });
+});

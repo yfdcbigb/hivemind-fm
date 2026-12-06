@@ -1,0 +1,42 @@
+{
+  "scheduled": [
+    { "id": "b001", "day": 1, "theme": "food", "subject": "Cereal is a soup", "question": "Absolutely not or technically yes?", "poleA": "Absolutely not", "poleB": "Technically yes", "priorMean": 28, "priorSd": 22 },
+    { "id": "b002", "day": 2, "theme": "etiquette", "subject": "Reclining your seat on a plane", "question": "Totally fine or rude?", "poleA": "Totally fine", "poleB": "Rude", "priorMean": 52, "priorSd": 24 },
+    { "id": "b003", "day": 3, "theme": "food", "subject": "Pineapple on pizza", "question": "Crime or delicacy?", "poleA": "Crime", "poleB": "Delicacy", "priorMean": 56, "priorSd": 26 },
+    { "id": "b004", "day": 4, "theme": "tech", "subject": "Replying \"k.\" to a long message", "question": "Totally fine or declaration of war?", "poleA": "Totally fine", "poleB": "Declaration of war", "priorMean": 74, "priorSd": 16 },
+    { "id": "b005", "day": 5, "theme": "screens", "subject": "Watching shows with subtitles on", "question": "Distracting or essential?", "poleA": "Distracting", "poleB": "Essential", "priorMean": 64, "priorSd": 20 },
+    { "id": "b006", "day": 6, "theme": "home", "subject": "Wearing shoes inside the house", "question": "Normal or unthinkable?", "poleA": "Normal", "poleB": "Unthinkable", "priorMean": 58, "priorSd": 28 },
+    { "id": "b007", "day": 7, "theme": "seasonal", "subject": "Holiday music in early November", "question": "Way too early or right on time?", "poleA": "Way too early", "poleB": "Right on time", "priorMean": 38, "priorSd": 24 },
+    { "id": "b008", "day": 8, "theme": "food", "subject": "Mint chocolate chip ice cream", "question": "Toothpaste or top tier?", "poleA": "Toothpaste", "poleB": "Top tier", "priorMean": 60, "priorSd": 22 },
+    { "id": "b009", "day": 9, "theme": "etiquette", "subject": "Clapping when the plane lands", "question": "Wholesome or cringe?", "poleA": "Wholesome", "poleB": "Cringe", "priorMean": 58, "priorSd": 24 },
+    { "id": "b010", "day": 10, "theme": "home", "subject": "Leaving dishes to \"soak\" overnight", "question": "Valid technique or avoiding the problem?", "poleA": "Valid technique", "poleB": "Avoiding the problem", "priorMean": 66, "priorSd": 20 },
+    { "id": "b011", "day": 11, "theme": "tech", "subject": "Voice messages instead of texting", "question": "Thoughtful or hostile?", "poleA": "Thoughtful", "poleB": "Hostile", "priorMean": 62, "priorSd": 20 },
+    { "id": "b012", "day": 12, "theme": "screens", "subject": "Spoilers one week after release", "question": "Fair game or still off-limits?", "poleA": "Fair game", "poleB": "Still off-limits", "priorMean": 48, "priorSd": 24 },
+    { "id": "b013", "day": 13, "theme": "lifestyle", "subject": "Socks with sandals", "question": "Fashion crime or peak comfort?", "poleA": "Fashion crime", "poleB": "Peak comfort", "priorMean": 46, "priorSd": 26 },
+    { "id": "b014", "day": 14, "theme": "seasonal", "subject": "Fruitcake as a gift", "question": "Doorstop or treasure?", "poleA": "Doorstop", "poleB": "Treasure", "priorMean": 30, "priorSd": 20 },
+    { "id": "b015", "day": 15, "theme": "food", "subject": "A hot dog is a sandwich", "question": "No way or obviously?", "poleA": "No way", "poleB": "Obviously", "priorMean": 34, "priorSd": 24 },
+    { "id": "b016", "day": 16, "theme": "lifestyle", "subject": "Talking to pets in a baby voice", "question": "Embarrassing or mandatory?", "poleA": "Embarrassing", "poleB": "Mandatory", "priorMean": 78, "priorSd": 14 },
+    { "id": "b017", "day": 17, "theme": "home", "subject": "Toilet paper roll hung \"under\"", "question": "Wrong or correct?", "poleA": "Wrong", "poleB": "Correct", "priorMean": 22, "priorSd": 18 },
+    { "id": "b018", "day": 18, "theme": "tech", "subject": "Read receipts turned on", "question": "Honest or passive-aggressive?", "poleA": "Honest", "poleB": "Passive-aggressive", "priorMean": 45, "priorSd": 24 },
+    { "id": "b019", "day": 19, "theme": "screens", "subject": "Rewatching the same comfort show again", "question": "Stuck in a rut or self-care?", "poleA": "Stuck in a rut", "poleB": "Self-care", "priorMean": 72, "priorSd": 18 },
+    { "id": "b020", "day": 20, "theme": "lifestyle", "subject": "Showering at night instead of morning", "question": "Gross or superior?", "poleA": "Gross", "poleB": "Superior", "priorMean": 50, "priorSd": 28 },
+    { "id": "b021", "day": 21, "theme": "seasonal", "subject": "New Year's resolutions", "question": "Pointless or worth it?", "poleA": "Pointless", "poleB": "Worth it", "priorMean": 45, "priorSd": 22 }
+  ],
+  "reserve": [
+    { "id": "r001", "theme": "food", "subject": "Cold pizza for breakfast", "question": "Sad leftovers or elite breakfast?", "poleA": "Sad leftovers", "poleB": "Elite breakfast", "priorMean": 62, "priorSd": 22 },
+    { "id": "r002", "theme": "etiquette", "subject": "Re-gifting a present", "question": "Tacky or resourceful?", "poleA": "Tacky", "poleB": "Resourceful", "priorMean": 58, "priorSd": 22 },
+    { "id": "r003", "theme": "food", "subject": "Ketchup on scrambled eggs", "question": "Abomination or perfect match?", "poleA": "Abomination", "poleB": "Perfect match", "priorMean": 40, "priorSd": 26 },
+    { "id": "r004", "theme": "etiquette", "subject": "Arriving 10 minutes early", "question": "Polite or annoying?", "poleA": "Polite", "poleB": "Annoying", "priorMean": 32, "priorSd": 22 },
+    { "id": "r005", "theme": "food", "subject": "Pouring cereal before milk", "question": "Wrong order or only way?", "poleA": "Wrong order", "poleB": "Only way", "priorMean": 76, "priorSd": 16 },
+    { "id": "r006", "theme": "tech", "subject": "Phone calls without texting first", "question": "Normal or ambush?", "poleA": "Normal", "poleB": "Ambush", "priorMean": 60, "priorSd": 24 },
+    { "id": "r007", "theme": "seasonal", "subject": "Gift cards as presents", "question": "Lazy or perfect?", "poleA": "Lazy", "poleB": "Perfect", "priorMean": 56, "priorSd": 22 },
+    { "id": "r008", "theme": "tech", "subject": "Leaving voicemails", "question": "Courteous or pointless?", "poleA": "Courteous", "poleB": "Pointless", "priorMean": 66, "priorSd": 20 },
+    { "id": "r009", "theme": "food", "subject": "Eating the pizza crust", "question": "Leave it or best part?", "poleA": "Leave it", "poleB": "Best part", "priorMean": 55, "priorSd": 24 },
+    { "id": "r010", "theme": "lifestyle", "subject": "Napping on weekends", "question": "Wasted day or recharge?", "poleA": "Wasted day", "poleB": "Recharge", "priorMean": 74, "priorSd": 16 },
+    { "id": "r011", "theme": "lifestyle", "subject": "Open-plan offices", "question": "Collaborative or nightmare?", "poleA": "Collaborative", "poleB": "Nightmare", "priorMean": 72, "priorSd": 18 },
+    { "id": "r012", "theme": "screens", "subject": "Reading the last page first", "question": "Harmless or sacrilege?", "poleA": "Harmless", "poleB": "Sacrilege", "priorMean": 64, "priorSd": 22 },
+    { "id": "r013", "theme": "home", "subject": "Water is wet", "question": "Obviously or technically no?", "poleA": "Obviously", "poleB": "Technically no", "priorMean": 48, "priorSd": 28 },
+    { "id": "r014", "theme": "etiquette", "subject": "Tipping on takeout orders", "question": "Optional or expected?", "poleA": "Optional", "poleB": "Expected", "priorMean": 38, "priorSd": 24 },
+    { "id": "r015", "theme": "tech", "subject": "Dark mode everywhere", "question": "Overrated or essential?", "poleA": "Overrated", "poleB": "Essential", "priorMean": 68, "priorSd": 20 }
+  ]
+}

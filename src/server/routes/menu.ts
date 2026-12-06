@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import type { UiResponse } from '@devvit/web/shared';
+import type { MenuItemRequest, UiResponse } from '@devvit/web/shared';
 import { context, reddit, redis } from '@devvit/web/server';
 import { createPost } from '../core/post';
 import {
@@ -8,6 +8,11 @@ import {
   savePinnedComment,
   spikeLog,
 } from '../core/spike';
+import { dayNumber } from '../../shared/day';
+import { formatFm } from '../../shared/scoring';
+import { closeDay, ensureDay, errorText } from '../core/days';
+import { realDeps } from '../core/deps';
+import { dayForPost } from '../core/store';
 
 export const menu = new Hono();
 
@@ -126,14 +131,75 @@ menu.post('/spike-test', async (c) => {
   );
 });
 
-// Design-target menu items (devvit.json). Implemented in later milestones.
-const notYet = (label: string) =>
-  ({ showToast: `${label}: not implemented yet` }) satisfies UiResponse;
+// ---------- Hivemind FM mod tools (design §8) ----------
 
-menu.post('/post-today', (c) => c.json<UiResponse>(notYet('Post today'), 200));
+/** Create today's broadcast post + pinned comment if missing (idempotent). */
+menu.post('/post-today', async (c) => {
+  const deps = realDeps();
+  const day = dayNumber(deps.now());
+  try {
+    const r = await ensureDay(deps, day);
+    if (r.status === 'busy') {
+      return c.json<UiResponse>({ showToast: `Broadcast #${day} is being created — try again in a minute` });
+    }
+    const verb = r.status === 'exists' ? 'already on air' : 'posted';
+    const pinned = r.commentId ? '' : ' (pinned comment failed — retry later)';
+    return c.json<UiResponse>({
+      showToast: { text: `Broadcast #${day} ${verb}${pinned}`, appearance: 'success' },
+      ...(r.permalink ? { navigateTo: r.permalink } : {}),
+    });
+  } catch (error) {
+    console.error('[hfm] post-today failed', error);
+    return c.json<UiResponse>({ showToast: `Post today failed: ${errorText(error)}` });
+  }
+});
 
-menu.post('/queue-broadcast', (c) =>
-  c.json<UiResponse>(notYet('Queue a broadcast'), 200)
-);
+/** Opens the queue form (fields validated by parseQueuedBroadcast). */
+menu.post('/queue-broadcast', (c) => {
+  const nextDay = dayNumber(realDeps().now()) + 1;
+  return c.json<UiResponse>({
+    showForm: {
+      name: 'queueBroadcast',
+      form: {
+        title: 'Queue a broadcast',
+        description: 'Overrides the bundled topic for that day (no redeploy).',
+        acceptLabel: 'Queue',
+        fields: [
+          { type: 'number', name: 'day', label: 'Broadcast #', defaultValue: nextDay, required: true },
+          { type: 'string', name: 'subject', label: 'Subject (≤ 40 chars)', required: true },
+          { type: 'string', name: 'poleA', label: 'Pole A, left / 88.0 (≤ 20 chars)', required: true },
+          { type: 'string', name: 'poleB', label: 'Pole B, right / 108.0 (≤ 20 chars)', required: true },
+          { type: 'number', name: 'priorMean', label: 'House guess: lean % toward pole B (0–100)', defaultValue: 50, required: true },
+          { type: 'number', name: 'priorSd', label: 'House spread % (12–28)', defaultValue: 22, required: true },
+          { type: 'string', name: 'question', label: 'Question (optional, default "A or b?")' },
+        ],
+      },
+    },
+  });
+});
 
-menu.post('/close-day', (c) => c.json<UiResponse>(notYet('Close day'), 200));
+/** Post menu: close this post's day now (freeze T_final, rescore, FINAL reply). */
+menu.post('/close-day', async (c) => {
+  const deps = realDeps();
+  try {
+    const req = await c.req.json<MenuItemRequest>();
+    const day = await dayForPost(deps.redis, req.targetId);
+    if (day === null) {
+      return c.json<UiResponse>({ showToast: 'This post is not a Hivemind FM broadcast' });
+    }
+    const r = await closeDay(deps, day, { force: true });
+    if (r.status === 'closed' || r.status === 'already') {
+      const verb = r.status === 'closed' ? `Closed #${day}` : `#${day} was already closed`;
+      return c.json<UiResponse>({
+        showToast: {
+          text: `${verb}: crowd ${formatFm(r.tFinal)} FM, ${r.nFinal} listeners${r.status === 'closed' ? `, ${r.rescored} rescored` : ''}`,
+          appearance: 'success',
+        },
+      });
+    }
+    return c.json<UiResponse>({ showToast: `Close #${day}: ${r.status}` });
+  } catch (error) {
+    console.error('[hfm] close-day failed', error);
+    return c.json<UiResponse>({ showToast: `Close day failed: ${errorText(error)}` });
+  }
+});

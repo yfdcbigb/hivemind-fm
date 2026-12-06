@@ -1,0 +1,485 @@
+/**
+ * Player-facing game logic behind /api/init, /submit, /signal, /share, /logbook
+ * (design §7.3). Routes only translate HTTP ↔ these functions.
+ */
+import type {
+  InitResponse,
+  LogbookEntry,
+  LogbookResponse,
+  PlayResult,
+  ShareResponse,
+  UserSummary,
+  YesterdaySummary,
+} from '../../shared/api.ts';
+import {
+  applyOnAirPlay,
+  closesAtMs,
+  dayNumber,
+  displayedStreak,
+  playMode,
+  streakLost,
+} from '../../shared/day.ts';
+import {
+  type Prior,
+  band,
+  blendMedian,
+  clampGrid,
+  formula,
+  histTotal,
+  histogramBars,
+  houseWeight,
+  listenerPins,
+  percentile,
+  points,
+  priorFromLean,
+  round4,
+  signalBars,
+} from '../../shared/scoring.ts';
+import { type ShareInput, appShareText, sanitizeWhy, shareText } from '../../shared/share.ts';
+import { closeDay, errorText, topTuners } from './days.ts';
+import {
+  type DayRecord,
+  KEYS,
+  type PlayRecord,
+  type UserRecord,
+  acquireLock,
+  dayForPost,
+  readDay,
+  readListeners,
+  readPlay,
+  readTakes,
+  readUser,
+  serializePlay,
+} from './store.ts';
+import type { Deps, Viewer } from './types.ts';
+
+export type Fail = { ok: false; code: 400 | 401 | 404 | 409 | 502 | 503; message: string };
+export type Outcome<T> = { ok: true; value: T } | Fail;
+
+const fail = (code: Fail['code'], message: string): Fail => ({ ok: false, code, message });
+
+// ---------- pure builders ----------
+
+export type BuildPlayInput = {
+  day: number;
+  record: PlayRecord;
+  /** Real takes histogram (includes the player's take for on-air plays). */
+  hist: readonly number[];
+  prior: Prior;
+  closed: boolean;
+  tFinal: number | null;
+  streak: number;
+  alreadyPlayed: boolean;
+};
+
+/** Builds the PlayResult shown on the reveal (T, score, formula, histogram…). */
+export const buildPlayResult = (i: BuildPlayInput): PlayResult => {
+  const { record } = i;
+  const final = i.closed && i.tFinal !== null;
+  const t = final && i.tFinal !== null ? i.tFinal : blendMedian(i.hist, i.prior);
+  const pts = points(record.call, t);
+  const f = formula(record.call, t);
+  const n = histTotal(i.hist);
+  return {
+    type: 'play',
+    day: i.day,
+    mode: record.mode,
+    take: record.take,
+    call: record.call,
+    t,
+    points: pts,
+    band: band(pts),
+    bars: signalBars(pts),
+    status: final ? 'final' : 'live',
+    submitPoints: record.live ?? pts,
+    finalPoints: final ? pts : null,
+    offMhz: f.offMhz,
+    formula: f.text,
+    n,
+    houseWeight: round4(houseWeight(n)),
+    hist: histogramBars(i.hist, i.prior),
+    pins: listenerPins(i.hist),
+    percentile: percentile(i.hist, record.take, record.mode === 'onair'),
+    streak: i.streak,
+    alreadyPlayed: i.alreadyPlayed,
+    counted: record.mode === 'onair',
+    shared: record.shared,
+    closesAt: closesAtMs(i.day),
+  };
+};
+
+/**
+ * Stats tiles. Uses final scores; `pending` is today's live score while the
+ * day is not closed yet (design §3.4 fallback).
+ */
+export const userSummary = (
+  u: UserRecord,
+  currentDay: number,
+  pending: number | null
+): UserSummary => {
+  const total = u.totalFinal + (pending ?? 0);
+  const count = u.scored + (pending === null ? 0 : 1);
+  const best =
+    pending === null ? u.best : u.best === null ? pending : Math.max(u.best, pending);
+  return {
+    name: u.name,
+    streak: displayedStreak(u, currentDay),
+    maxStreak: u.maxStreak,
+    streakLost: streakLost(u, currentDay),
+    played: u.played,
+    avg: count > 0 ? Math.round(total / count) : null,
+    best,
+    hits80: u.hits80 + (pending !== null && pending >= 80 ? 1 : 0),
+    onboarded: u.onboarded,
+  };
+};
+
+export type ParsedSubmit = { take: number; call: number };
+
+/** Validates and clamps the submit body: numbers required, rounded into 0..200. */
+export const parseSubmitBody = (body: unknown): ParsedSubmit | null => {
+  if (typeof body !== 'object' || body === null) return null;
+  const o: Record<string, unknown> = { ...body };
+  const take = o['take'];
+  const call = o['call'];
+  if (typeof take !== 'number' || typeof call !== 'number') return null;
+  if (!Number.isFinite(take) || !Number.isFinite(call)) return null;
+  return { take: clampGrid(take), call: clampGrid(call) };
+};
+
+const priorOf = (rec: DayRecord): Prior =>
+  priorFromLean(rec.broadcast.priorMean, rec.broadcast.priorSd);
+
+const resultFor = async (
+  deps: Deps,
+  rec: DayRecord,
+  record: PlayRecord,
+  userId: string,
+  alreadyPlayed: boolean
+): Promise<PlayResult> => {
+  const [hist, user] = await Promise.all([
+    readTakes(deps.redis, rec.day),
+    readUser(deps.redis, userId),
+  ]);
+  return buildPlayResult({
+    day: rec.day,
+    record,
+    hist,
+    prior: priorOf(rec),
+    closed: rec.status === 'closed',
+    tFinal: rec.tFinal,
+    streak: displayedStreak(user, dayNumber(deps.now())),
+    alreadyPlayed,
+  });
+};
+
+// ---------- /api/init ----------
+
+export const getInit = async (
+  deps: Deps,
+  viewer: Viewer,
+  postId: string
+): Promise<InitResponse> => {
+  const { redis } = deps;
+  const currentDay = dayNumber(deps.now());
+  const username = viewer.username ?? 'anonymous';
+  const day = await dayForPost(redis, postId);
+  const rec = day === null ? null : await readDay(redis, day);
+
+  const base: InitResponse = {
+    type: 'init',
+    postId,
+    username,
+    currentDay,
+    day: null,
+    mode: 'notBroadcast',
+    status: null,
+    broadcast: null,
+    listeners: 0,
+    closesAt: null,
+    user: null,
+    play: null,
+    yesterday: null,
+  };
+  if (day === null || !rec) return base;
+
+  const closed = rec.status === 'closed';
+  const [listeners, yesterdayRec] = await Promise.all([
+    readListeners(redis, day),
+    readDay(redis, day - 1),
+  ]);
+
+  let user: UserSummary | null = null;
+  let play: PlayResult | null = null;
+  let yourYesterday: PlayRecord | null = null;
+  if (viewer.userId) {
+    const [u, record, yRecord] = await Promise.all([
+      readUser(redis, viewer.userId),
+      readPlay(redis, day, viewer.userId),
+      readPlay(redis, day - 1, viewer.userId),
+    ]);
+    yourYesterday = yRecord;
+    if (record) play = await resultFor(deps, rec, record, viewer.userId, true);
+    const pending =
+      play && play.counted && play.status === 'live' && day === currentDay ? play.points : null;
+    user = userSummary({ ...u, name: u.name || username }, currentDay, pending);
+  }
+
+  let yesterday: YesterdaySummary | null = null;
+  if (yesterdayRec) {
+    const yClosed = yesterdayRec.status === 'closed';
+    yesterday = {
+      day: yesterdayRec.day,
+      subject: yesterdayRec.broadcast.subject,
+      poleA: yesterdayRec.broadcast.poleA,
+      poleB: yesterdayRec.broadcast.poleB,
+      tFinal: yClosed ? yesterdayRec.tFinal : null,
+      n: yClosed ? (yesterdayRec.nFinal ?? 0) : await readListeners(redis, day - 1),
+      yourFinal: yClosed ? (yourYesterday?.final ?? null) : null,
+      permalink: yesterdayRec.permalink,
+    };
+  }
+
+  return {
+    ...base,
+    day,
+    mode: viewer.userId ? playMode(day, currentDay, closed) : 'loggedOut',
+    status: closed ? 'closed' : 'live',
+    broadcast: {
+      id: rec.broadcast.id,
+      subject: rec.broadcast.subject,
+      question: rec.broadcast.question,
+      poleA: rec.broadcast.poleA,
+      poleB: rec.broadcast.poleB,
+      rerunOfDay: rec.rerunOfDay,
+    },
+    listeners,
+    closesAt: closesAtMs(day),
+    user,
+    play,
+    yesterday,
+  };
+};
+
+// ---------- /api/submit ----------
+
+const loadBroadcastDay = async (
+  deps: Deps,
+  postId: string | undefined
+): Promise<Outcome<DayRecord>> => {
+  const day = await dayForPost(deps.redis, postId);
+  if (day === null) return fail(404, 'This post is not a Hivemind FM broadcast');
+  const rec = await readDay(deps.redis, day);
+  if (!rec) return fail(404, `Broadcast #${day} not found`);
+  return { ok: true, value: rec };
+};
+
+export const submitPlay = async (
+  deps: Deps,
+  viewer: Viewer,
+  postId: string | undefined,
+  body: unknown
+): Promise<Outcome<PlayResult>> => {
+  const { redis } = deps;
+  const userId = viewer.userId;
+  if (!userId) return fail(401, 'Log in to tune in');
+  const input = parseSubmitBody(body);
+  if (!input) return fail(400, 'take and call must be numbers on the 0..200 dial');
+
+  const loaded = await loadBroadcastDay(deps, postId);
+  if (!loaded.ok) return loaded;
+  let rec = loaded.value;
+  const day = rec.day;
+  const nowMs = deps.now();
+  const cur = dayNumber(nowMs);
+  if (day > cur) return fail(409, `Broadcast #${day} is not on air yet`);
+
+  // Day rolled over but the close job hasn't run: close it now so the
+  // replay is scored against a frozen T_final.
+  if (day < cur && rec.status !== 'closed') {
+    await closeDay(deps, day);
+    rec = (await readDay(redis, day)) ?? rec;
+  }
+  const mode = playMode(day, cur, rec.status === 'closed');
+
+  const record: PlayRecord = {
+    take: input.take,
+    call: input.call,
+    live: null,
+    final: null,
+    at: nowMs,
+    mode,
+    shared: false,
+  };
+  const inserted = await redis.hSetNX(KEYS.plays(day), userId, serializePlay(record));
+  if (inserted === 0) {
+    const existing = await readPlay(redis, day, userId);
+    if (existing) {
+      return { ok: true, value: await resultFor(deps, rec, existing, userId, true) };
+    }
+    return fail(409, 'Already played');
+  }
+
+  const userKey = KEYS.user(userId);
+  if (mode === 'onair') {
+    await redis.hIncrBy(KEYS.takes(day), String(input.take), 1);
+    await redis.incrBy(KEYS.n(day), 1);
+    const user = await readUser(redis, userId);
+    const s = applyOnAirPlay(user, day);
+    await redis.hSet(userKey, {
+      streak: String(s.streak),
+      maxStreak: String(s.maxStreak),
+      lastDay: String(s.lastDay),
+    });
+    await redis.hIncrBy(userKey, 'played', 1);
+  }
+  if (viewer.username) await redis.hSet(userKey, { name: viewer.username });
+
+  const result = await resultFor(deps, rec, record, userId, false);
+  const stored: PlayRecord = {
+    ...record,
+    live: result.points,
+    final: mode === 'replay' ? result.points : null,
+  };
+  await redis.hSet(KEYS.plays(day), { [userId]: serializePlay(stored) });
+  return { ok: true, value: { ...result, submitPoints: result.points } };
+};
+
+// ---------- /api/signal ----------
+
+export const getSignal = async (
+  deps: Deps,
+  viewer: Viewer,
+  postId: string | undefined
+): Promise<Outcome<PlayResult>> => {
+  if (!viewer.userId) return fail(401, 'Log in to tune in');
+  const loaded = await loadBroadcastDay(deps, postId);
+  if (!loaded.ok) return loaded;
+  const record = await readPlay(deps.redis, loaded.value.day, viewer.userId);
+  if (!record) return fail(404, "You haven't tuned in to this broadcast yet");
+  return {
+    ok: true,
+    value: await resultFor(deps, loaded.value, record, viewer.userId, true),
+  };
+};
+
+// ---------- /api/share ----------
+
+export const shareLockKey = (day: number, userId: string) =>
+  `hfm:lock:share:${day}:${userId}`;
+
+export const sharePlay = async (
+  deps: Deps,
+  viewer: Viewer,
+  postId: string | undefined,
+  body: unknown
+): Promise<Outcome<ShareResponse>> => {
+  const { redis, io } = deps;
+  const userId = viewer.userId;
+  if (!userId) return fail(401, 'Log in to post');
+  const fields: Record<string, unknown> =
+    typeof body === 'object' && body !== null ? { ...body } : {};
+  const why = sanitizeWhy(fields['why']);
+  if (!why.ok) return fail(400, why.error);
+
+  const loaded = await loadBroadcastDay(deps, postId);
+  if (!loaded.ok) return loaded;
+  const rec = loaded.value;
+  const record = await readPlay(redis, rec.day, userId);
+  if (!record) return fail(404, 'Tune in before posting');
+  if (record.shared) return fail(409, 'Already posted to the thread');
+  if (!rec.commentId) return fail(503, 'The pinned thread is not ready yet');
+  if (!(await acquireLock(redis, shareLockKey(rec.day, userId), 60_000))) {
+    return fail(409, 'Already posting…');
+  }
+
+  try {
+    const result = await resultFor(deps, rec, record, userId, true);
+    const name = viewer.username ?? 'someone';
+    const input: ShareInput = {
+      day: rec.day,
+      subject: rec.broadcast.subject,
+      poleA: rec.broadcast.poleA,
+      poleB: rec.broadcast.poleB,
+      take: record.take,
+      call: record.call,
+      points: result.points,
+      bars: result.bars,
+      statusLabel:
+        record.mode === 'replay' ? 'REPLAY' : result.status === 'final' ? 'FINAL' : 'LIVE',
+      streak: result.streak,
+      why: why.why,
+    };
+
+    let response: ShareResponse;
+    const userText = shareText(input);
+    try {
+      const c = await io.replyAsUser(rec.commentId, userText);
+      response = {
+        type: 'share',
+        mode: 'user',
+        commentId: c.id,
+        permalink: c.permalink,
+        text: userText,
+        userError: null,
+      };
+    } catch (userErr) {
+      const appText = appShareText(name, input);
+      try {
+        const c = await io.replyAsApp(rec.commentId, appText);
+        response = {
+          type: 'share',
+          mode: 'app',
+          commentId: c.id,
+          permalink: c.permalink,
+          text: appText,
+          userError: errorText(userErr),
+        };
+      } catch (appErr) {
+        return fail(502, `USER: ${errorText(userErr)}; APP: ${errorText(appErr)}`);
+      }
+    }
+
+    await redis.hSet(KEYS.plays(rec.day), {
+      [userId]: serializePlay({ ...record, shared: true }),
+    });
+    return { ok: true, value: response };
+  } finally {
+    await redis.del(shareLockKey(rec.day, userId));
+  }
+};
+
+// ---------- /api/logbook ----------
+
+export const LOGBOOK_DAYS = 7;
+
+export const getLogbook = async (deps: Deps, viewer: Viewer): Promise<LogbookResponse> => {
+  const { redis } = deps;
+  const currentDay = dayNumber(deps.now());
+  const entries: LogbookEntry[] = [];
+  for (let d = currentDay - 1; d >= Math.max(1, currentDay - LOGBOOK_DAYS); d--) {
+    const rec = await readDay(redis, d);
+    if (!rec) continue;
+    const closed = rec.status === 'closed';
+    const play = viewer.userId ? await readPlay(redis, d, viewer.userId) : null;
+    entries.push({
+      day: d,
+      subject: rec.broadcast.subject,
+      poleA: rec.broadcast.poleA,
+      poleB: rec.broadcast.poleB,
+      status: closed ? 'closed' : 'live',
+      tFinal: closed ? rec.tFinal : null,
+      n: closed ? (rec.nFinal ?? 0) : await readListeners(redis, d),
+      yourFinal: play?.mode === 'onair' ? play.final : null,
+      yourLive: play?.mode === 'onair' ? play.live : null,
+      permalink: rec.permalink,
+    });
+  }
+  const top = await topTuners(redis, currentDay - 1, 5);
+  return {
+    type: 'logbook',
+    currentDay,
+    entries,
+    topTuners: top.map((t, i) => ({ rank: i + 1, name: t.name, points: t.points })),
+  };
+};
