@@ -36,7 +36,7 @@ export default defineConfig([
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ['src/client/**/*.{ts,tsx}'],
-    ignores: ['src/server/**/*.{ts,tsx}'],
+    ignores: ['src/server/**/*.{ts,tsx}', 'src/**/*.test.ts'],
     languageOptions: {
       ecmaVersion: 2023,
       globals: globals.browser,

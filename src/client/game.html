@@ -6,10 +6,16 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
     />
-    <title>devvit</title>
+    <title>HIVEMIND FM</title>
   </head>
   <body class="h-full">
-    <div id="root" class="h-full"></div>
+    <div id="root">
+      <!-- Static skeleton until React mounts (design §6.8). -->
+      <div class="hfm-app">
+        <header class="hfm-top"><span class="hfm-logo">HIVEMIND FM</span><span class="lamp blink"></span></header>
+        <div class="radio"><div class="faceplate"><div class="readout tuning">WARMING UP…</div></div></div>
+      </div>
+    </div>
     <script type="module" src="game.tsx"></script>
   </body>
 </html>

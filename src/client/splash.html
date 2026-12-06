@@ -6,10 +6,32 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
     />
-    <title>devvit</title>
+    <title>HIVEMIND FM</title>
   </head>
   <body class="h-full">
-    <div id="root" class="h-full"></div>
-    <script type="module" src="splash.tsx"></script>
+    <!-- Static skeleton: paints before any JS runs (design §6.8). -->
+    <main id="root" class="splash" aria-live="polite">
+      <div class="hfm-top">
+        <span class="hfm-logo">HIVEMIND FM</span>
+        <span class="grow"></span>
+        <span class="chip dark"><span id="lamp" class="lamp blink"></span><span id="onair">ON AIR</span></span>
+      </div>
+      <div id="header" class="muted num">WARMING UP…</div>
+      <div class="card">
+        <div id="subject" class="subject">Tuning in…</div>
+        <div id="band" class="splash-band"><span class="needle idle" style="left: 50%"></span></div>
+        <div class="poles">
+          <span id="poleA" class="pole a">◄</span>
+          <span id="poleB" class="pole b">►</span>
+        </div>
+      </div>
+      <div id="meta" class="splash-lines num"></div>
+      <button id="btn" class="btn primary" type="button">TUNE IN</button>
+      <button id="retry" class="btn small hidden" type="button">RETRY</button>
+      <div id="played" class="splash-lines num hidden"></div>
+      <div id="streak" class="splash-lines num hidden"></div>
+      <div id="yesterday" class="splash-lines hidden"></div>
+    </main>
+    <script type="module" src="splash.ts"></script>
   </body>
 </html>
