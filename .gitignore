@@ -2,3 +2,7 @@ node_modules
 .DS_Store
 dist
 .env
+# local secrets / CLI state (never commit)
+.env.*
+.devvit/
+*.log
